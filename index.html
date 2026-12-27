@@ -693,12 +693,36 @@
       };
     }
 
+    // สร้างลายน้ำเป็น PNG ผ่าน Canvas เพื่อรองรับ iOS Safari / LINE WebView 100% (กัน SVG data URL หลุดบนมือถือ)
+    function buildWatermarkPngDataUrl(wm) {
+      const tileW = 240;
+      const tileH = 128;
+      const dpr = 2;
+      const canvas = document.createElement('canvas');
+      canvas.width = tileW * dpr;
+      canvas.height = tileH * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, tileW, tileH);
+
+      ctx.save();
+      ctx.translate(tileW / 2, tileH / 2);
+      ctx.rotate((-22 * Math.PI) / 180);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(43, 27, 74, 0.14)';
+      ctx.font = '700 12px "IBM Plex Sans Thai", -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.fillText(wm.line1, 0, -8);
+      ctx.font = '600 10px "IBM Plex Sans Thai", -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.fillText(wm.line2, 0, 9);
+      ctx.restore();
+
+      return canvas.toDataURL('image/png');
+    }
+
     function renderGuideModal(body, item, backGroup) {
       const wm = buildWatermarkMeta();
-      const l1 = encodeURIComponent(wm.line1);
-      const l2 = encodeURIComponent(wm.line2);
-      const wmOverlayStyle =
-        `background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='150'%3E%3Cg transform='rotate(-24 120 75)' fill='%232B1B4A' fill-opacity='0.11' font-family='sans-serif' font-weight='700' text-anchor='middle'%3E%3Ctext x='120' y='70' font-size='12'%3E${l1}%3C/text%3E%3Ctext x='120' y='88' font-size='10' font-weight='600'%3E${l2}%3C/text%3E%3C/g%3E%3C/svg%3E");background-repeat:repeat;`;
+      const wmPng = buildWatermarkPngDataUrl(wm);
 
       body.innerHTML = `
         ${buildBackButtonHtml(backGroup)}
@@ -709,7 +733,7 @@
               สิทธิ์เฉพาะบัญชี ${escapeHtml(wm.line1)} · ${escapeHtml(wm.stamp)} · ห้ามเผยแพร่ต่อ
             </div>
           </div>
-          <div aria-hidden="true" class="pointer-events-none absolute inset-0 z-10" style="${wmOverlayStyle}"></div>
+          <div aria-hidden="true" class="pointer-events-none absolute inset-0 z-10" style="background-image:url('${wmPng}');background-size:240px 128px;background-repeat:repeat;"></div>
         </div>
       `;
 
