@@ -693,47 +693,43 @@
       };
     }
 
-    // สร้างลายน้ำเป็น PNG ผ่าน Canvas เพื่อรองรับ iOS Safari / LINE WebView 100% (กัน SVG data URL หลุดบนมือถือ)
-    function buildWatermarkPngDataUrl(wm) {
-      const tileW = 240;
-      const tileH = 128;
-      const dpr = 2;
-      const canvas = document.createElement('canvas');
-      canvas.width = tileW * dpr;
-      canvas.height = tileH * dpr;
-      const ctx = canvas.getContext('2d');
-      ctx.scale(dpr, dpr);
-      ctx.clearRect(0, 0, tileW, tileH);
-
-      ctx.save();
-      ctx.translate(tileW / 2, tileH / 2);
-      ctx.rotate((-22 * Math.PI) / 180);
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = 'rgba(43, 27, 74, 0.14)';
-      ctx.font = '700 12px "IBM Plex Sans Thai", -apple-system, BlinkMacSystemFont, sans-serif';
-      ctx.fillText(wm.line1, 0, -8);
-      ctx.font = '600 10px "IBM Plex Sans Thai", -apple-system, BlinkMacSystemFont, sans-serif';
-      ctx.fillText(wm.line2, 0, 9);
-      ctx.restore();
-
-      return canvas.toDataURL('image/png');
+    // สร้างลายน้ำเป็นข้อความ HTML จริง + inline style ทั้งหมด (กัน iOS Safari / LINE WebView ตัด background-image หรือ data URL ทิ้ง)
+    function buildWatermarkGridHtml(wm) {
+      const cells = [];
+      const rowCount = 16;
+      for (let i = 0; i < rowCount; i++) {
+        cells.push(`
+          <div style="display:flex;justify-content:space-around;align-items:center;height:96px;width:100%;overflow:visible;">
+            <div style="transform:rotate(-22deg);text-align:center;line-height:1.25;white-space:nowrap;color:rgba(43,27,74,0.16);font-weight:700;font-size:11px;letter-spacing:0.2px;">
+              <div>${escapeHtml(wm.line1)}</div>
+              <div style="font-size:9px;font-weight:600;">${escapeHtml(wm.line2)}</div>
+            </div>
+            <div style="transform:rotate(-22deg);text-align:center;line-height:1.25;white-space:nowrap;color:rgba(43,27,74,0.16);font-weight:700;font-size:11px;letter-spacing:0.2px;margin-top:32px;">
+              <div>${escapeHtml(wm.line1)}</div>
+              <div style="font-size:9px;font-weight:600;">${escapeHtml(wm.line2)}</div>
+            </div>
+          </div>
+        `);
+      }
+      return cells.join('');
     }
 
     function renderGuideModal(body, item, backGroup) {
       const wm = buildWatermarkMeta();
-      const wmPng = buildWatermarkPngDataUrl(wm);
+      const wmGridHtml = buildWatermarkGridHtml(wm);
 
       body.innerHTML = `
         ${buildBackButtonHtml(backGroup)}
-        <div class="relative bg-white rounded-2xl p-4 border border-[#EADFC7] text-xs text-[#2B1B4A] leading-relaxed overflow-hidden select-none" style="-webkit-user-select:none;-webkit-touch-callout:none;" data-trace="${escapeHtml(wm.line1)}|${escapeHtml(wm.stamp)}">
-          <div class="relative z-0">
+        <div class="bg-white rounded-2xl border border-[#EADFC7] text-xs text-[#2B1B4A] leading-relaxed select-none" style="position:relative;overflow:hidden;padding:16px;-webkit-user-select:none;-webkit-touch-callout:none;" data-trace="${escapeHtml(wm.line1)}|${escapeHtml(wm.stamp)}">
+          <div style="position:relative;z-index:1;">
             ${item.guide_html || `<p>${escapeHtml(item.subtitle || '')}</p>`}
-            <div class="mt-4 pt-3 border-t border-[#EADFC7]/80 text-[10px] text-[#2B1B4A]/50 text-center">
+            <div style="margin-top:16px;padding-top:12px;border-top:1px solid rgba(234,223,199,0.8);font-size:10px;color:rgba(43,27,74,0.55);text-align:center;">
               สิทธิ์เฉพาะบัญชี ${escapeHtml(wm.line1)} · ${escapeHtml(wm.stamp)} · ห้ามเผยแพร่ต่อ
             </div>
           </div>
-          <div aria-hidden="true" class="pointer-events-none absolute inset-0 z-10" style="background-image:url('${wmPng}');background-size:240px 128px;background-repeat:repeat;"></div>
+          <div aria-hidden="true" style="position:absolute;top:0;right:0;bottom:0;left:0;z-index:20;pointer-events:none;overflow:hidden;">
+            ${wmGridHtml}
+          </div>
         </div>
       `;
 
