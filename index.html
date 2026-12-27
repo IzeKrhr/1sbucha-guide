@@ -252,7 +252,6 @@
       member: null,
       items: [],
       tab: 'all',
-      watermarkOn: true,
       pdfMode: 'cards',
     };
 
@@ -378,7 +377,88 @@
       }
     }
 
-    // วาดหน้าคลังของฉันและการ์ดสินค้า
+    // จัดกลุ่มรายการที่เป็นสินค้า/หมวดเดียวกันให้รวมเป็น 1 การ์ด (คงลำดับตามข้อมูลจริง)
+    function groupItemsByCategory(items) {
+      const typeLabels = {
+        guide: 'คู่มือเครื่องราง',
+        wallpaper: 'วอลเปเปอร์',
+        pdf: 'เอกสาร PDF',
+      };
+      const map = new Map();
+
+      items.forEach((item) => {
+        const rawCat = String(item.category || '').trim();
+        const isGuide = item.type === 'guide';
+        const groupKey = isGuide ? '__amulet_group__' : (rawCat || `__type_${item.type || 'other'}`);
+
+        if (!map.has(groupKey)) {
+          map.set(groupKey, {
+            key: groupKey,
+            type: item.type || 'other',
+            categoryLabel: typeLabels[item.type] || rawCat || 'คลังสินค้า',
+            title: isGuide ? 'คู่มือการใช้งานดูแลเครื่องราง' : (rawCat || typeLabels[item.type] || 'รายการ'),
+            items: [],
+          });
+        }
+        map.get(groupKey).items.push(item);
+      });
+
+      return Array.from(map.values()).map((g) => {
+        const unlockedItems = g.items.filter((i) => i.unlocked);
+        const lockedItems = g.items.filter((i) => !i.unlocked);
+        const anyUnlocked = unlockedItems.length > 0;
+        const hasOnSale = lockedItems.some((i) => i.visibility === 'ON_SALE');
+        const visibility = anyUnlocked ? 'UNLOCKED' : (hasOnSale ? 'ON_SALE' : 'COMING_SOON');
+        const coverItem = unlockedItems.find((i) => i.cover_url) || g.items.find((i) => i.cover_url);
+
+        let subtitle = '';
+        if (anyUnlocked && lockedItems.length === 0) {
+          subtitle = `เปิดดูได้ ${unlockedItems.length} รายการ`;
+        } else if (anyUnlocked && lockedItems.length > 0) {
+          subtitle = `เปิดดูได้ ${unlockedItems.length} · อื่นๆ ${lockedItems.length} รายการ`;
+        } else {
+          subtitle = `${lockedItems.length} รายการ · ${hasOnSale ? 'เปิดขายอยู่' : 'เร็วๆ นี้'}`;
+        }
+
+        const badgeText = anyUnlocked
+          ? (g.type === 'guide' ? `${unlockedItems.length} คู่มือ` : `${unlockedItems.length} รายการ`)
+          : (hasOnSale ? 'เปิดขายอยู่' : 'เร็วๆ นี้');
+
+        return {
+          ...g,
+          unlocked: anyUnlocked,
+          unlockedCount: unlockedItems.length,
+          lockedCount: lockedItems.length,
+          visibility,
+          cover_url: coverItem ? coverItem.cover_url : '',
+          subtitle,
+          badgeText,
+        };
+      });
+    }
+
+    // สร้างปุ่มย้อนกลับไปหน้ารายการในหมวดเดียวกัน
+    function buildBackButtonHtml(backGroup) {
+      if (!backGroup) return '';
+      const shortLabel = backGroup.type === 'guide'
+        ? 'กลับไปรายชื่อเครื่องราง'
+        : `กลับไปรายการ ${backGroup.title}`;
+      return `
+        <button id="backToGroupBtn" type="button" class="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2B1B4A] hover:underline mb-0.5">
+          <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+          <span>${escapeHtml(shortLabel)}</span>
+        </button>
+      `;
+    }
+
+    function bindBackButton(body, backGroup) {
+      const btn = body.querySelector('#backToGroupBtn');
+      if (btn && backGroup) {
+        btn.addEventListener('click', () => openGroupModal(backGroup));
+      }
+    }
+
+    // วาดหน้าคลังของฉันและการ์ดสินค้า (รวมสินค้าเดียวกันไว้ในการ์ดเดียวทุกหมวด โดยคงดีไซน์การ์ด 2 คอลัมน์เดิม)
     function renderHub() {
       const nameLabel = document.getElementById('memberNameLabel');
       const phoneLabel = document.getElementById('memberPhoneLabel');
@@ -392,100 +472,76 @@
       vipBadge.classList.toggle('hidden', !state.isVip);
       unlockedCount.textContent = state.items.filter((i) => i.unlocked).length;
 
-      // รวมรายการคู่มือเครื่องราง (type === 'guide') ทั้งหมดไว้ในการ์ดเดียว
-      const guideItems = state.items.filter((item) => item.type === 'guide' && item.unlocked);
-      const nonGuideItems = state.items.filter((item) => item.type !== 'guide');
+      const filteredItems = state.tab === 'all'
+        ? state.items
+        : state.items.filter((item) => item.type === state.tab);
 
-      const displayCards = [];
-      if ((state.tab === 'all' || state.tab === 'guide') && guideItems.length > 0) {
-        displayCards.push({
-          item_id: '__amulet_group__',
-          type: 'guide_group',
-          category: 'เครื่องราง',
-          title: 'คู่มือการใช้งานดูแลเครื่องราง',
-          subtitle: `เปิดดูได้ ${guideItems.length} รายการ`,
-          cover_url: '',
-          unlocked: true,
-          count: guideItems.length,
-        });
-      }
-
-      if (state.tab === 'all') {
-        displayCards.push(...nonGuideItems);
-      } else if (state.tab !== 'guide') {
-        displayCards.push(...nonGuideItems.filter((item) => item.type === state.tab));
-      }
+      const displayGroups = groupItemsByCategory(filteredItems);
 
       document.getElementById('sectionTitle').textContent = sectionTitles[state.tab] || 'รายการทั้งหมด';
-      document.getElementById('visibleCountLabel').textContent = `${displayCards.length} หมวด/รายการ`;
+      document.getElementById('visibleCountLabel').textContent = `${displayGroups.length} หมวด`;
 
       const grid = document.getElementById('itemsGrid');
       const emptyBox = document.getElementById('emptyCategoryBox');
 
-      if (displayCards.length === 0) {
+      if (displayGroups.length === 0) {
         grid.innerHTML = '';
         emptyBox.classList.remove('hidden');
       } else {
         emptyBox.classList.add('hidden');
-        grid.innerHTML = displayCards.map((item) => {
-          const isGroup = item.type === 'guide_group';
-          const badgeText = isGroup
-            ? `${item.count} คู่มือ`
-            : item.unlocked
-              ? (item.type === 'wallpaper' ? 'กดค้างเซฟได้' : item.type === 'pdf' ? 'PDF / รูป' : 'ปลดล็อกแล้ว')
-              : (item.visibility === 'COMING_SOON' ? 'เร็วๆ นี้' : 'เปิดขายอยู่');
-
-          const badgeStyle = (isGroup || item.unlocked)
-            ? (item.type === 'wallpaper'
+        grid.innerHTML = displayGroups.map((group) => {
+          const badgeStyle = group.unlocked
+            ? (group.type === 'wallpaper'
                 ? 'bg-[#2B1B4A] text-[#FBF6EA]'
-                : item.type === 'pdf'
+                : group.type === 'pdf'
                   ? 'bg-[#C9A24B] text-[#140B26]'
                   : 'bg-[#F3E9D2] text-[#2B1B4A] border border-[#E2CFA3]')
-            : (item.visibility === 'ON_SALE'
+            : (group.visibility === 'ON_SALE'
                 ? 'bg-[#C9A24B] text-[#140B26]'
                 : 'bg-white/95 text-[#2B1B4A]/75 border border-[#D8CBB0]');
 
-          const coverHtml = item.cover_url
-            ? `<img src="${escapeHtml(item.cover_url)}" alt="${escapeHtml(item.title)}" class="w-full h-full object-cover ${item.unlocked ? '' : 'opacity-50 grayscale-[30%]'}" />`
+          const coverHtml = group.cover_url
+            ? `<img src="${escapeHtml(group.cover_url)}" alt="${escapeHtml(group.title)}" class="w-full h-full object-cover ${group.unlocked ? '' : 'opacity-50 grayscale-[30%]'}" />`
             : `<div class="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#EFE6F7] to-[#F3E9D2]">
-                 <i data-lucide="${isGroup || item.type === 'guide' ? 'book-open' : item.type === 'pdf' ? 'file-text' : 'image'}" class="w-8 h-8 text-[#2B1B4A]/60"></i>
+                 <i data-lucide="${group.type === 'guide' ? 'book-open' : group.type === 'pdf' ? 'file-text' : 'image'}" class="w-8 h-8 text-[#2B1B4A]/60"></i>
                </div>`;
 
           return `
-            <button type="button" data-item-id="${escapeHtml(item.item_id)}" class="item-card ${isGroup ? 'col-span-2' : ''} text-left bg-white rounded-3xl overflow-hidden card-shadow border border-[#EADFC7] flex ${isGroup ? 'flex-row items-center' : 'flex-col'} active:scale-[0.98] transition">
-              <div class="relative ${isGroup ? 'w-28 h-24 shrink-0' : 'aspect-[4/3] w-full'} overflow-hidden">
+            <button type="button" data-group-key="${escapeHtml(group.key)}" class="item-card text-left bg-white rounded-3xl overflow-hidden card-shadow border border-[#EADFC7] flex flex-col active:scale-[0.98] transition">
+              <div class="relative aspect-[4/3] w-full overflow-hidden">
                 ${coverHtml}
                 <span class="absolute top-2 left-2 text-[9px] font-semibold px-2 py-0.5 rounded-full shadow-sm ${badgeStyle}">
-                  ${badgeText}
+                  ${escapeHtml(group.badgeText)}
                 </span>
-                ${item.unlocked ? '' : `
+                ${group.unlocked ? '' : `
                   <div class="absolute inset-0 flex items-center justify-center">
                     <div class="w-9 h-9 rounded-full bg-[#2B1B4A]/90 text-[#E9D6A5] flex items-center justify-center border border-[#C9A24B]/60">
-                      <i data-lucide="${item.visibility === 'ON_SALE' ? 'shopping-bag' : 'lock'}" class="w-4 h-4"></i>
+                      <i data-lucide="${group.visibility === 'ON_SALE' ? 'shopping-bag' : 'lock'}" class="w-4 h-4"></i>
                     </div>
                   </div>
                 `}
               </div>
               <div class="p-3.5 flex-1 flex flex-col justify-between min-w-0">
                 <div>
-                  <p class="text-[10px] font-medium text-[#7A5915] mb-0.5 truncate">${escapeHtml(item.category || '')}</p>
-                  <p class="font-serif-thai ${isGroup ? 'text-sm' : 'text-xs'} font-bold text-[#2B1B4A] leading-snug mb-1">${escapeHtml(item.title)}</p>
+                  <p class="text-[10px] font-medium text-[#7A5915] mb-0.5 truncate">${escapeHtml(group.categoryLabel)}</p>
+                  <p class="font-serif-thai text-xs font-bold text-[#2B1B4A] leading-snug mb-1">${escapeHtml(group.title)}</p>
                 </div>
-                <p class="text-[10px] text-[#2B1B4A]/60 leading-tight">${escapeHtml(item.subtitle || '')}</p>
+                <p class="text-[10px] text-[#2B1B4A]/60 leading-tight">${escapeHtml(group.subtitle)}</p>
               </div>
-              ${isGroup ? `<div class="pr-3.5 text-[#2B1B4A]/40 shrink-0"><i data-lucide="chevron-right" class="w-5 h-5"></i></div>` : ''}
             </button>
           `;
         }).join('');
 
         grid.querySelectorAll('.item-card').forEach((btn) => {
           btn.addEventListener('click', () => {
-            if (btn.dataset.itemId === '__amulet_group__') {
-              openAmuletGroupModal(guideItems);
-              return;
+            const group = displayGroups.find((g) => g.key === btn.dataset.groupKey);
+            if (!group) return;
+            // ถ้าเป็นหมวดเครื่องราง หรือมีมากกว่า 1 รายการ ให้เปิดหน้ารายชื่อก่อน
+            if (group.type === 'guide' || group.items.length > 1) {
+              openGroupModal(group);
+            } else if (group.items[0]) {
+              openItemModal(group.items[0], null);
             }
-            const item = state.items.find((i) => String(i.item_id) === btn.dataset.itemId);
-            if (item) openItemModal(item);
           });
         });
       }
@@ -500,7 +556,66 @@
       if (window.lucide) lucide.createIcons();
     }
 
-    function openItemModal(item) {
+    // เปิดหน้ารวมรายชื่อสินค้าในหมวดเดียวกัน (ใช้ได้ทุกหมวด)
+    function openGroupModal(group) {
+      const badge = group.unlocked
+        ? (group.type === 'guide'
+            ? `มีสิทธิ์อ่าน ${group.unlockedCount} รายการ`
+            : `เปิดดูได้ ${group.unlockedCount} รายการ`)
+        : `${group.lockedCount} รายการ`;
+      document.getElementById('modalBadge').textContent = badge;
+      document.getElementById('modalTitle').textContent = group.title || '';
+      const body = document.getElementById('modalBody');
+
+      body.innerHTML = `
+        <div class="space-y-2">
+          ${group.items.map((item) => {
+            const iconName = !item.unlocked
+              ? (item.visibility === 'ON_SALE' ? 'shopping-bag' : 'lock')
+              : (item.type === 'guide' ? 'book-open' : item.type === 'pdf' ? 'file-text' : 'image');
+
+            const statusText = item.unlocked
+              ? (item.type === 'guide'
+                  ? 'แตะเพื่ออ่านคู่มือและการดูแล'
+                  : item.type === 'wallpaper'
+                    ? 'ปลดล็อกแล้ว · กดค้างเซฟได้'
+                    : 'ปลดล็อกแล้ว · PDF / รูป')
+              : (item.visibility === 'ON_SALE' ? 'เปิดขายอยู่ · แตะเพื่อสั่งซื้อ' : 'เปิดให้เป็นเจ้าของเร็วๆ นี้');
+
+            const thumbHtml = item.cover_url
+              ? `<img src="${escapeHtml(item.cover_url)}" alt="${escapeHtml(item.title)}" class="w-10 h-10 rounded-xl object-cover shrink-0 ${item.unlocked ? '' : 'opacity-50 grayscale-[30%]'}" />`
+              : `<div class="w-10 h-10 rounded-xl ${item.unlocked ? 'bg-[#EFE6F7] text-[#2B1B4A]' : 'bg-[#F3E9D2] text-[#7A5915]'} flex items-center justify-center shrink-0">
+                   <i data-lucide="${iconName}" class="w-4 h-4"></i>
+                 </div>`;
+
+            return `
+              <button type="button" data-item-id="${escapeHtml(item.item_id)}" class="group-item-row w-full bg-white hover:bg-[#F3E9D2]/50 rounded-2xl px-3.5 py-3 border border-[#EADFC7] flex items-center justify-between gap-2 text-left transition active:scale-[0.99]">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  ${thumbHtml}
+                  <div class="min-w-0">
+                    <p class="font-serif-thai text-xs font-bold text-[#2B1B4A] truncate">${escapeHtml(item.title)}</p>
+                    <p class="text-[10px] text-[#2B1B4A]/60 truncate">${escapeHtml(statusText)}</p>
+                  </div>
+                </div>
+                <i data-lucide="chevron-right" class="w-4 h-4 text-[#2B1B4A]/40 shrink-0"></i>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      `;
+
+      body.querySelectorAll('.group-item-row').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const found = group.items.find((i) => String(i.item_id) === btn.dataset.itemId);
+          if (found) openItemModal(found, group);
+        });
+      });
+
+      document.getElementById('modalOverlay').classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function openItemModal(item, backGroup) {
       document.getElementById('modalBadge').textContent = item.category || '';
       document.getElementById('modalTitle').textContent = item.title || '';
       const body = document.getElementById('modalBody');
@@ -509,6 +624,7 @@
       if (!item.unlocked) {
         const isOnSale = item.visibility === 'ON_SALE';
         body.innerHTML = `
+          ${buildBackButtonHtml(backGroup)}
           <div class="bg-white rounded-2xl p-5 border border-[#EADFC7] text-center space-y-3">
             <div class="w-14 h-14 mx-auto rounded-full bg-[#FBF6EA] border border-[#C9A24B]/60 flex items-center justify-center">
               <i data-lucide="${isOnSale ? 'shopping-bag' : 'lock'}" class="w-6 h-6 text-[#2B1B4A]"></i>
@@ -527,9 +643,11 @@
             </button>
           </div>
         `;
+        bindBackButton(body, backGroup);
         body.querySelector('#modalBuyBtn').addEventListener('click', () => openExternal(item.buy_url));
       } else if (item.type === 'wallpaper') {
         body.innerHTML = `
+          ${buildBackButtonHtml(backGroup)}
           <div class="bg-[#EFE6F7] border border-[#D8C6EB] rounded-2xl px-3.5 py-2 flex items-center gap-2">
             <i data-lucide="hand" class="w-4 h-4 text-[#2B1B4A] shrink-0"></i>
             <p class="text-[11px] text-[#2B1B4A] font-medium">กดค้างที่รูปด้านล่าง แล้วเลือก “บันทึกรูปภาพ”</p>
@@ -540,99 +658,70 @@
                </div>`
             : `<div class="bg-white rounded-2xl p-6 border border-[#EADFC7] text-center text-xs text-[#2B1B4A]/60">ยังไม่ได้ใส่ลิงก์รูปภาพในชีทค่ะ</div>`}
         `;
+        bindBackButton(body, backGroup);
       } else if (item.type === 'guide') {
-        renderGuideModal(body, item);
+        renderGuideModal(body, item, backGroup);
       } else if (item.type === 'pdf') {
         state.pdfMode = item.page_images && item.page_images.length ? 'cards' : 'file';
-        renderPdfModal(body, item);
+        renderPdfModal(body, item, backGroup);
       }
 
       document.getElementById('modalOverlay').classList.remove('hidden');
       if (window.lucide) lucide.createIcons();
     }
 
-    // เปิดหน้ารวมรายชื่อเครื่องรางที่มีสิทธิ์ (กดเลือกแล้วเข้าอ่านคู่มือทีละรายการพร้อมปุ่มย้อนกลับ)
-    function openAmuletGroupModal(guideItems) {
-      document.getElementById('modalBadge').textContent = `มีสิทธิ์อ่าน ${guideItems.length} รายการ`;
-      document.getElementById('modalTitle').textContent = 'คู่มือการใช้งานดูแลเครื่องราง';
-      const body = document.getElementById('modalBody');
+    // สร้างลายน้ำบังคับระบุตัวตน (ปิดไม่ได้ วางซ้อนทับเนื้อหาแบบไม่บังการเลื่อนอ่าน)
+    function buildWatermarkMeta() {
+      const phone = formatPhone(state.member && state.member.phone) || 'MEMBER';
+      const name = String((state.member && state.member.name) || state.lineDisplayName || '').trim().slice(0, 14);
+      const uidTail = state.lineUserId ? state.lineUserId.slice(-6) : '';
+      const now = new Date();
+      const stamp = now.toLocaleString('th-TH', {
+        day: '2-digit',
+        month: '2-digit',
+        year: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      return {
+        phone,
+        name,
+        uidTail,
+        stamp,
+        line1: `${phone}${uidTail ? ' #' + uidTail : ''}`,
+        line2: `${name ? name + ' · ' : ''}${stamp} · 1SBUCHA`,
+      };
+    }
+
+    function renderGuideModal(body, item, backGroup) {
+      const wm = buildWatermarkMeta();
+      const l1 = encodeURIComponent(wm.line1);
+      const l2 = encodeURIComponent(wm.line2);
+      const wmOverlayStyle =
+        `background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='150'%3E%3Cg transform='rotate(-24 120 75)' fill='%232B1B4A' fill-opacity='0.11' font-family='sans-serif' font-weight='700' text-anchor='middle'%3E%3Ctext x='120' y='70' font-size='12'%3E${l1}%3C/text%3E%3Ctext x='120' y='88' font-size='10' font-weight='600'%3E${l2}%3C/text%3E%3C/g%3E%3C/svg%3E");background-repeat:repeat;`;
 
       body.innerHTML = `
-        <div class="space-y-2">
-          ${guideItems.map((g) => `
-            <button type="button" data-guide-id="${escapeHtml(g.item_id)}" class="amulet-row w-full bg-white hover:bg-[#F3E9D2]/50 rounded-2xl px-3.5 py-3 border border-[#EADFC7] flex items-center justify-between gap-2 text-left transition active:scale-[0.99]">
-              <div class="flex items-center gap-2.5 min-w-0">
-                <div class="w-9 h-9 rounded-xl bg-[#EFE6F7] text-[#2B1B4A] flex items-center justify-center shrink-0">
-                  <i data-lucide="book-open" class="w-4 h-4"></i>
-                </div>
-                <div class="min-w-0">
-                  <p class="font-serif-thai text-xs font-bold text-[#2B1B4A] truncate">${escapeHtml(g.title)}</p>
-                  <p class="text-[10px] text-[#2B1B4A]/60 truncate">แตะเพื่ออ่านคู่มือและการดูแล</p>
-                </div>
-              </div>
-              <i data-lucide="chevron-right" class="w-4 h-4 text-[#2B1B4A]/40 shrink-0"></i>
-            </button>
-          `).join('')}
+        ${buildBackButtonHtml(backGroup)}
+        <div class="relative bg-white rounded-2xl p-4 border border-[#EADFC7] text-xs text-[#2B1B4A] leading-relaxed overflow-hidden select-none" style="-webkit-user-select:none;-webkit-touch-callout:none;" data-trace="${escapeHtml(wm.line1)}|${escapeHtml(wm.stamp)}">
+          <div class="relative z-0">
+            ${item.guide_html || `<p>${escapeHtml(item.subtitle || '')}</p>`}
+            <div class="mt-4 pt-3 border-t border-[#EADFC7]/80 text-[10px] text-[#2B1B4A]/50 text-center">
+              สิทธิ์เฉพาะบัญชี ${escapeHtml(wm.line1)} · ${escapeHtml(wm.stamp)} · ห้ามเผยแพร่ต่อ
+            </div>
+          </div>
+          <div aria-hidden="true" class="pointer-events-none absolute inset-0 z-10" style="${wmOverlayStyle}"></div>
         </div>
       `;
 
-      body.querySelectorAll('.amulet-row').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const found = guideItems.find((i) => String(i.item_id) === btn.dataset.guideId);
-          if (found) {
-            document.getElementById('modalBadge').textContent = found.category || 'เครื่องราง';
-            document.getElementById('modalTitle').textContent = found.title || '';
-            renderGuideModal(body, found, guideItems);
-            if (window.lucide) lucide.createIcons();
-          }
-        });
-      });
-
-      document.getElementById('modalOverlay').classList.remove('hidden');
-      if (window.lucide) lucide.createIcons();
+      bindBackButton(body, backGroup);
     }
 
-    function renderGuideModal(body, item, backList) {
-      const label = encodeURIComponent(`${formatPhone(state.member && state.member.phone)} · 1SBUCHA`);
-      const wmStyle = state.watermarkOn
-        ? `background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='140'%3E%3Ctext x='16' y='78' transform='rotate(-24 110 70)' fill='%232B1B4A' fill-opacity='0.06' font-family='sans-serif' font-size='13' font-weight='600'%3E${label}%3C/text%3E%3C/svg%3E");background-repeat:repeat;`
-        : '';
-
-      body.innerHTML = `
-        ${backList ? `
-          <button id="backToAmuletListBtn" type="button" class="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2B1B4A] hover:underline mb-0.5">
-            <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
-            <span>กลับไปรายชื่อเครื่องราง</span>
-          </button>
-        ` : ''}
-        <div class="flex items-center justify-between bg-white rounded-2xl px-3.5 py-2 border border-[#EADFC7]">
-          <span class="text-[11px] font-medium text-[#2B1B4A]">แสดงลายน้ำระบุตัวตน</span>
-          <button id="toggleWmBtn" type="button" class="text-[11px] font-semibold px-3 py-1 rounded-full ${state.watermarkOn ? 'bg-[#2B1B4A] text-[#FBF6EA]' : 'bg-[#F3E9D2] text-[#2B1B4A]'}">
-            ${state.watermarkOn ? 'เปิดอยู่' : 'ปิดอยู่'}
-          </button>
-        </div>
-        <div class="bg-white rounded-2xl p-4 border border-[#EADFC7] text-xs text-[#2B1B4A] leading-relaxed" style="${wmStyle}">
-          ${item.guide_html || `<p>${escapeHtml(item.subtitle || '')}</p>`}
-        </div>
-      `;
-
-      const backBtn = body.querySelector('#backToAmuletListBtn');
-      if (backBtn && backList) {
-        backBtn.addEventListener('click', () => openAmuletGroupModal(backList));
-      }
-
-      body.querySelector('#toggleWmBtn').addEventListener('click', () => {
-        state.watermarkOn = !state.watermarkOn;
-        renderGuideModal(body, item, backList);
-        if (window.lucide) lucide.createIcons();
-      });
-    }
-
-    function renderPdfModal(body, item) {
+    function renderPdfModal(body, item, backGroup) {
       const isCards = state.pdfMode === 'cards';
       const pages = item.page_images && item.page_images.length ? item.page_images : [];
 
       body.innerHTML = `
+        ${buildBackButtonHtml(backGroup)}
         <div class="grid grid-cols-2 gap-1.5 bg-[#F3E9D2] p-1 rounded-2xl">
           <button id="pdfCardsBtn" type="button" class="text-[11px] font-semibold py-2 rounded-xl ${isCards ? 'bg-[#2B1B4A] text-[#FBF6EA]' : 'text-[#2B1B4A]/70'}">
             แบบรูป (กดค้างเซฟได้)
@@ -666,14 +755,16 @@
         }
       `;
 
+      bindBackButton(body, backGroup);
+
       body.querySelector('#pdfCardsBtn').addEventListener('click', () => {
         state.pdfMode = 'cards';
-        renderPdfModal(body, item);
+        renderPdfModal(body, item, backGroup);
         if (window.lucide) lucide.createIcons();
       });
       body.querySelector('#pdfFileBtn').addEventListener('click', () => {
         state.pdfMode = 'file';
-        renderPdfModal(body, item);
+        renderPdfModal(body, item, backGroup);
         if (window.lucide) lucide.createIcons();
       });
       const extBtn = body.querySelector('#openPdfExtBtn');
