@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>1SBUCHA Member Hub</title>
+  <!-- LINE LIFF SDK เวอร์ชันล่าสุดสำหรับใช้งานทั้งใน LINE และบนเบราว์เซอร์ปกติ -->
+  <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+  <!-- Tailwind CSS และ Lucide Icons -->
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <!-- ฟอนต์ประจำแบรนด์ 1SBUCHA -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&family=Noto+Serif+Thai:wght@500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --cream: #FBF6EA;
+      --cream-deep: #F3E9D2;
+      --purple: #2B1B4A;
+      --plum: #140B26;
+      --gold: #C9A24B;
+      --gold-soft: #E9D6A5;
+    }
+
+    body {
+      font-family: 'IBM Plex Sans Thai', sans-serif;
+      background: linear-gradient(160deg, #F3E9D2 0%, #FBF6EA 45%, #EFE6F7 100%);
+      color: var(--plum);
+      min-height: 100vh;
+    }
+
+    .font-serif-thai {
+      font-family: 'Noto Serif Thai', serif;
+    }
+
+    /* สำคัญ: เปิดสิทธิ์ให้ลูกค้ากดค้างเซฟรูปภาพบน iOS / Android ได้จริง */
+    .allow-save-img {
+      -webkit-touch-callout: default !important;
+      -webkit-user-select: auto !important;
+      user-select: auto !important;
+      pointer-events: auto !important;
+    }
+
+    .card-shadow {
+      box-shadow: 0 10px 28px -12px rgba(43, 27, 74, 0.14);
+    }
+
+    .fade-in {
+      animation: fadeIn 0.22s ease-out;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body class="flex flex-col items-center justify-start">
+  <!-- กรอบแอปขนาดมือถือ -->
+  <div class="relative w-full max-w-[460px] min-h-screen bg-[#FBF6EA] shadow-xl flex flex-col">
+
+    <!-- ส่วนหัวแบรนด์ -->
+    <header class="bg-[#2B1B4A] text-[#FBF6EA] px-5 pt-4 pb-3 flex items-center justify-between sticky top-0 z-20">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-full bg-[#FBF6EA] border border-[#C9A24B] flex items-center justify-center shrink-0">
+          <i data-lucide="sparkles" class="w-4 h-4 text-[#2B1B4A]"></i>
+        </div>
+        <div>
+          <p class="font-serif-thai text-sm font-bold leading-tight tracking-wide">1SBUCHA</p>
+          <p class="text-[10px] text-[#E9D6A5] leading-tight">คลังเครื่องรางและของขวัญ</p>
+        </div>
+      </div>
+      <span id="lineNameBadge" class="hidden text-[10px] px-2.5 py-1 rounded-full bg-white/10 border border-[#C9A24B]/50 truncate max-w-[140px]"></span>
+    </header>
+
+    <!-- 1. หน้าโหลดเริ่มต้น -->
+    <section id="loadingView" class="flex-1 flex flex-col items-center justify-center px-6 py-16 text-center">
+      <div class="w-12 h-12 rounded-full border-4 border-[#E9D6A5] border-t-[#2B1B4A] animate-spin mb-4"></div>
+      <p class="font-serif-thai text-base font-semibold text-[#2B1B4A] mb-1">กำลังเปิดคลังของฉัน...</p>
+      <p class="text-xs text-[#2B1B4A]/60">รอสักครู่นะคะ ระบบกำลังตรวจสอบสิทธิ์ของคุณ</p>
+    </section>
+
+    <!-- 2. หน้าปรับปรุงระบบ (คุมเปิด-ปิดจากแท็บ Settings ใน Google Sheets) -->
+    <section id="maintenanceView" class="hidden flex-1 flex items-center justify-center px-5 py-12 fade-in">
+      <div class="w-full max-w-sm bg-white rounded-3xl p-7 border border-[#EADFC7] card-shadow text-center space-y-3">
+        <div class="w-16 h-16 mx-auto rounded-full bg-[#EFE6F7] border border-[#C9A24B]/60 flex items-center justify-center">
+          <i data-lucide="wrench" class="w-7 h-7 text-[#2B1B4A]"></i>
+        </div>
+        <h1 class="font-serif-thai text-lg font-bold text-[#2B1B4A]">กำลังปรับปรุงระบบ</h1>
+        <p id="maintenanceMsg" class="text-xs text-[#2B1B4A]/75 leading-relaxed">
+          ระบบกำลังปรับปรุงชั่วคราวค่ะ กรุณากลับมาใหม่อีกครั้งนะคะ
+        </p>
+        <button id="retryMaintenanceBtn" type="button" class="w-full py-2.5 rounded-2xl bg-[#2B1B4A] text-[#FBF6EA] text-xs font-semibold">
+          ลองตรวจสอบอีกครั้ง
+        </button>
+      </div>
+    </section>
+
+    <!-- 3. หน้าแจ้งข้อผิดพลาด -->
+    <section id="errorView" class="hidden flex-1 flex items-center justify-center px-5 py-12 fade-in">
+      <div class="w-full max-w-sm bg-white rounded-3xl p-6 border border-[#EADFC7] card-shadow text-center space-y-3">
+        <div class="w-14 h-14 mx-auto rounded-full bg-rose-50 border border-rose-200 flex items-center justify-center">
+          <i data-lucide="alert-circle" class="w-6 h-6 text-rose-600"></i>
+        </div>
+        <h1 class="font-serif-thai text-base font-bold text-[#2B1B4A]">เกิดข้อผิดพลาด</h1>
+        <p id="errorMsg" class="text-xs text-[#2B1B4A]/70 leading-relaxed"></p>
+        <button id="retryErrorBtn" type="button" class="w-full py-2.5 rounded-2xl bg-[#2B1B4A] text-[#FBF6EA] text-xs font-semibold">
+          ลองใหม่อีกครั้ง
+        </button>
+      </div>
+    </section>
+
+    <!-- 4. หน้าผูกเบอร์โทรครั้งแรก (UNBOUND) -->
+    <section id="loginView" class="hidden flex-1 flex items-center justify-center px-5 py-8 fade-in">
+      <div class="w-full bg-white rounded-3xl p-6 border border-[#EADFC7] card-shadow text-center">
+        <div class="w-16 h-16 mx-auto mb-4 rounded-full bg-[#EFE6F7] border-2 border-[#C9A24B]/60 flex items-center justify-center">
+          <i data-lucide="key-round" class="w-7 h-7 text-[#2B1B4A]"></i>
+        </div>
+        <h1 class="font-serif-thai text-xl font-bold text-[#2B1B4A] mb-1.5">ยินดีต้อนรับค่ะ</h1>
+        <p class="text-xs text-[#2B1B4A]/70 leading-relaxed mb-5">
+          กรอกเบอร์โทรที่ใช้สั่งซื้อครั้งแรกเพื่อผูกกับบัญชี LINE นี้<br />
+          ครั้งต่อไปเปิดมาใช้งานได้เลยไม่ต้องกรอกซ้ำค่ะ
+        </p>
+
+        <form id="loginForm" class="space-y-3 text-left">
+          <div>
+            <label for="phoneInput" class="block text-xs font-medium text-[#2B1B4A] mb-1">เบอร์โทรศัพท์</label>
+            <input
+              id="phoneInput"
+              type="tel"
+              inputmode="numeric"
+              maxlength="12"
+              placeholder="เช่น 0839028526"
+              class="w-full px-4 py-3 rounded-2xl bg-[#FBF6EA] border border-[#D9C7A3] text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]"
+            />
+            <p id="phoneError" class="hidden text-[11px] text-rose-600 mt-1.5 pl-1"></p>
+          </div>
+          <button id="bindSubmitBtn" type="submit" class="w-full py-3 rounded-2xl bg-[#2B1B4A] disabled:opacity-60 text-[#FBF6EA] text-sm font-semibold flex items-center justify-center gap-2">
+            <i data-lucide="sparkles" class="w-4 h-4 text-[#C9A24B]"></i>
+            <span id="bindBtnText">ผูกบัญชีและเข้าสู่คลังของฉัน</span>
+          </button>
+        </form>
+      </div>
+    </section>
+
+    <!-- 5. หน้าคลังของฉัน (Member Hub) -->
+    <main id="hubView" class="hidden flex-1 flex flex-col pb-24 fade-in">
+      <!-- การ์ดทักทาย -->
+      <div class="px-4 pt-4 pb-3">
+        <div class="bg-white rounded-3xl p-4 card-shadow border border-[#EADFC7]">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <p class="font-serif-thai text-base font-bold text-[#2B1B4A] truncate">
+              สวัสดีค่ะ <span id="memberNameLabel"></span>
+            </p>
+            <div class="flex items-center gap-1 shrink-0">
+              <span id="vipBadge" class="hidden text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#2B1B4A] text-[#E9D6A5]">
+                VIP
+              </span>
+              <span class="inline-flex items-center gap-0.5 text-[10px] font-medium px-2 py-0.5 rounded-full bg-[#F3E9D2] text-[#7A5915] border border-[#E5D09D]">
+                <i data-lucide="check-circle-2" class="w-3 h-3"></i>
+                ผูก LINE แล้ว
+              </span>
+            </div>
+          </div>
+          <p class="text-xs text-[#2B1B4A]/70">
+            ตอนนี้คุณมีสิทธิ์เข้าใช้งาน <strong id="unlockedCount" class="text-[#2B1B4A]">0</strong> รายการค่ะ
+          </p>
+          <p id="memberPhoneLabel" class="text-[10px] text-[#2B1B4A]/50 mt-0.5"></p>
+        </div>
+      </div>
+
+      <!-- คำแนะนำวิธีเซฟไฟล์ -->
+      <div class="px-4 mb-3">
+        <div class="bg-[#EFE6F7]/75 border border-[#D8C6EB] rounded-2xl px-3.5 py-2.5 flex items-start gap-2">
+          <i data-lucide="info" class="w-4 h-4 text-[#2B1B4A] shrink-0 mt-0.5"></i>
+          <p class="text-[11px] text-[#2B1B4A] leading-relaxed">
+            <strong>วอลเปเปอร์</strong> กดค้างที่รูปเพื่อเซฟได้เลยค่ะ ส่วน <strong>PDF</strong> สามารถดูแบบการ์ดรูปเพื่อกดค้างเซฟ หรือเปิดโหลดไฟล์ต้นฉบับใน Safari/Chrome
+          </p>
+        </div>
+      </div>
+
+      <!-- หัวข้อหมวด -->
+      <div class="px-4 mb-2 flex items-center justify-between">
+        <h2 id="sectionTitle" class="font-serif-thai text-base font-bold text-[#2B1B4A]">รายการทั้งหมด</h2>
+        <span id="visibleCountLabel" class="text-[11px] text-[#2B1B4A]/60">0 รายการ</span>
+      </div>
+
+      <!-- กริดการ์ดรายการ -->
+      <div id="itemsGrid" class="px-4 grid grid-cols-2 gap-3"></div>
+
+      <!-- กรณีหมวดนี้ยังไม่มีรายการ -->
+      <div id="emptyCategoryBox" class="hidden px-4 py-10 text-center">
+        <div class="bg-white rounded-3xl p-6 border border-[#EADFC7] text-[#2B1B4A]/60 text-xs">
+          ยังไม่มีรายการในหมวดนี้ค่ะ
+        </div>
+      </div>
+    </main>
+
+    <!-- แถบเมนูสลับหมวดด้านล่าง -->
+    <nav id="bottomNav" class="hidden fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] bg-white/95 backdrop-blur border-t border-[#EADFC7] px-3 py-2 flex items-center justify-around z-20">
+      <button type="button" data-tab="all" class="nav-tab flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-2xl transition bg-[#F3E9D2] text-[#2B1B4A]">
+        <i data-lucide="layout-grid" class="w-4 h-4"></i>
+        <span class="text-[10px] font-semibold">ทั้งหมด</span>
+      </button>
+      <button type="button" data-tab="guide" class="nav-tab flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-2xl transition text-[#2B1B4A]/60">
+        <i data-lucide="book-open" class="w-4 h-4"></i>
+        <span class="text-[10px] font-semibold">คู่มือ</span>
+      </button>
+      <button type="button" data-tab="wallpaper" class="nav-tab flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-2xl transition text-[#2B1B4A]/60">
+        <i data-lucide="image" class="w-4 h-4"></i>
+        <span class="text-[10px] font-semibold">วอลเปเปอร์</span>
+      </button>
+      <button type="button" data-tab="pdf" class="nav-tab flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-2xl transition text-[#2B1B4A]/60">
+        <i data-lucide="file-text" class="w-4 h-4"></i>
+        <span class="text-[10px] font-semibold">ไฟล์ PDF</span>
+      </button>
+    </nav>
+
+    <!-- โมดัลรายละเอียด / กดค้างเซฟ / สั่งซื้อ -->
+    <div id="modalOverlay" class="hidden fixed inset-0 z-50 bg-[#140B26]/65 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="w-full max-w-[390px] max-h-[86vh] bg-[#FBF6EA] rounded-3xl border border-[#C9A24B]/50 shadow-2xl overflow-hidden flex flex-col fade-in">
+        <div class="bg-[#2B1B4A] text-[#FBF6EA] px-4 py-3 flex items-center justify-between gap-2 shrink-0">
+          <div class="min-w-0">
+            <p id="modalBadge" class="text-[10px] text-[#E9D6A5] font-medium"></p>
+            <h3 id="modalTitle" class="font-serif-thai text-sm font-bold truncate"></h3>
+          </div>
+          <button id="modalCloseBtn" type="button" class="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center shrink-0" aria-label="ปิดหน้าต่าง">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div id="modalBody" class="p-4 overflow-y-auto space-y-3"></div>
+      </div>
+    </div>
+
+    <!-- Toast แจ้งเตือนสั้นๆ -->
+    <div id="toast" class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-50 max-w-[340px] w-[90%] bg-[#140B26] text-[#FBF6EA] text-xs px-4 py-3 rounded-2xl shadow-xl border border-[#C9A24B]/60 text-center"></div>
+  </div>
+
+  <script>
+    // ====== ตั้งค่าหลักของระบบ (ผูกค่าจริงของคุณไว้ครบแล้ว) ======
+    const APP_CONFIG = {
+      LIFF_ID: '2011794620-dxoRmHEn',
+      GAS_API_URL: 'https://script.google.com/macros/s/AKfycbyP_XWE3gjb7Pa58YdVoyIXZwLTHLDg2ZgnQXd6DYNheP_kYSvwaIRkmFFWpAAuRMa0/exec',
+      DEFAULT_BUY_URL: 'https://line.me/R/ti/p/@1sbucha',
+    };
+
+    const state = {
+      lineUserId: '',
+      lineDisplayName: '',
+      isVip: false,
+      member: null,
+      items: [],
+      tab: 'all',
+      watermarkOn: true,
+      pdfMode: 'cards',
+    };
+
+    const sectionTitles = {
+      all: 'รายการทั้งหมด',
+      guide: 'คู่มือการดูแลเครื่องราง',
+      wallpaper: 'วอลเปเปอร์สำหรับมือถือ',
+      pdf: 'เอกสารและไฟล์ PDF',
+    };
+
+    // แสดง/ซ่อนหน้าจอตามสถานะ
+    function showPhase(phase) {
+      ['loadingView', 'maintenanceView', 'errorView', 'loginView', 'hubView', 'bottomNav'].forEach((id) => {
+        document.getElementById(id).classList.add('hidden');
+      });
+
+      if (phase === 'loading') document.getElementById('loadingView').classList.remove('hidden');
+      if (phase === 'maintenance') document.getElementById('maintenanceView').classList.remove('hidden');
+      if (phase === 'error') document.getElementById('errorView').classList.remove('hidden');
+      if (phase === 'login') document.getElementById('loginView').classList.remove('hidden');
+      if (phase === 'hub') {
+        document.getElementById('hubView').classList.remove('hidden');
+        document.getElementById('bottomNav').classList.remove('hidden');
+        renderHub();
+      }
+      if (window.lucide) lucide.createIcons();
+    }
+
+    let toastTimer = null;
+    function showToast(message) {
+      const el = document.getElementById('toast');
+      el.textContent = message;
+      el.classList.remove('hidden');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+    }
+
+    function formatPhone(raw) {
+      const digits = String(raw || '').replace(/\D/g, '');
+      if (digits.length === 10) return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
+      return digits;
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // เปิดลิงก์ภายนอก (PDF ต้นฉบับ หรือแชท @1sbucha) ให้เด้งออก Safari/Chrome เพื่อโหลดได้จริง
+    function openExternal(url) {
+      const target = url || APP_CONFIG.DEFAULT_BUY_URL;
+      try {
+        if (window.liff && liff.isInClient()) {
+          liff.openWindow({ url: target, external: true });
+        } else {
+          window.open(target, '_blank', 'noopener,noreferrer');
+        }
+      } catch {
+        window.open(target, '_blank', 'noopener,noreferrer');
+      }
+    }
+
+    // ดึงสิทธิ์ลูกค้าจาก Google Apps Script (GET)
+    async function fetchMemberHub(userId) {
+      const res = await fetch(`${APP_CONFIG.GAS_API_URL}?userId=${encodeURIComponent(userId)}`, {
+        method: 'GET',
+        cache: 'no-store',
+        redirect: 'follow',
+      });
+      const data = await res.json();
+
+      if (data.status === 'MAINTENANCE') {
+        document.getElementById('maintenanceMsg').textContent =
+          data.message || 'ระบบกำลังปรับปรุงชั่วคราวค่ะ กรุณากลับมาใหม่อีกครั้งนะคะ';
+        showPhase('maintenance');
+        return;
+      }
+
+      if (data.error) {
+        throw new Error(data.error);
+      }
+
+      if (data.status === 'UNBOUND') {
+        showPhase('login');
+        return;
+      }
+
+      state.isVip = Boolean(data.isVip);
+      state.member = data.member || { name: state.lineDisplayName, phone: '' };
+      state.items = Array.isArray(data.items) ? data.items : [];
+      showPhase('hub');
+    }
+
+    // เริ่มต้น LINE LIFF
+    async function initApp() {
+      showPhase('loading');
+      try {
+        await liff.init({ liffId: APP_CONFIG.LIFF_ID });
+
+        if (!liff.isLoggedIn()) {
+          liff.login({ redirectUri: window.location.href });
+          return;
+        }
+
+        const profile = await liff.getProfile();
+        state.lineUserId = profile.userId;
+        state.lineDisplayName = profile.displayName || '';
+
+        if (state.lineDisplayName) {
+          const badge = document.getElementById('lineNameBadge');
+          badge.textContent = state.lineDisplayName;
+          badge.classList.remove('hidden');
+        }
+
+        await fetchMemberHub(state.lineUserId);
+      } catch (err) {
+        document.getElementById('errorMsg').textContent =
+          (err && err.message) || 'ไม่สามารถเปิดระบบ LINE LIFF ได้ในขณะนี้ค่ะ';
+        showPhase('error');
+      }
+    }
+
+    // วาดหน้าคลังของฉันและการ์ดสินค้า
+    function renderHub() {
+      const nameLabel = document.getElementById('memberNameLabel');
+      const phoneLabel = document.getElementById('memberPhoneLabel');
+      const vipBadge = document.getElementById('vipBadge');
+      const unlockedCount = document.getElementById('unlockedCount');
+
+      nameLabel.textContent = (state.member && state.member.name) || state.lineDisplayName || 'คุณลูกค้า';
+      phoneLabel.textContent = state.member && state.member.phone
+        ? `เบอร์ที่ผูกไว้: ${formatPhone(state.member.phone)}`
+        : '';
+      vipBadge.classList.toggle('hidden', !state.isVip);
+      unlockedCount.textContent = state.items.filter((i) => i.unlocked).length;
+
+      const filtered = state.tab === 'all'
+        ? state.items
+        : state.items.filter((item) => item.type === state.tab);
+
+      document.getElementById('sectionTitle').textContent = sectionTitles[state.tab] || 'รายการทั้งหมด';
+      document.getElementById('visibleCountLabel').textContent = `${filtered.length} รายการ`;
+
+      const grid = document.getElementById('itemsGrid');
+      const emptyBox = document.getElementById('emptyCategoryBox');
+
+      if (filtered.length === 0) {
+        grid.innerHTML = '';
+        emptyBox.classList.remove('hidden');
+      } else {
+        emptyBox.classList.add('hidden');
+        grid.innerHTML = filtered.map((item) => {
+          const badgeText = item.unlocked
+            ? (item.type === 'wallpaper' ? 'กดค้างเซฟได้' : item.type === 'pdf' ? 'PDF / รูป' : 'ปลดล็อกแล้ว')
+            : (item.visibility === 'COMING_SOON' ? 'เร็วๆ นี้' : 'เปิดขายอยู่');
+
+          const badgeStyle = item.unlocked
+            ? (item.type === 'wallpaper'
+                ? 'bg-[#2B1B4A] text-[#FBF6EA]'
+                : item.type === 'pdf'
+                  ? 'bg-[#C9A24B] text-[#140B26]'
+                  : 'bg-[#F3E9D2] text-[#2B1B4A] border border-[#E2CFA3]')
+            : (item.visibility === 'ON_SALE'
+                ? 'bg-[#C9A24B] text-[#140B26]'
+                : 'bg-white/95 text-[#2B1B4A]/75 border border-[#D8CBB0]');
+
+          const coverHtml = item.cover_url
+            ? `<img src="${escapeHtml(item.cover_url)}" alt="${escapeHtml(item.title)}" class="w-full h-full object-cover ${item.unlocked ? '' : 'opacity-50 grayscale-[30%]'}" />`
+            : `<div class="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#EFE6F7] to-[#F3E9D2]">
+                 <i data-lucide="${item.type === 'guide' ? 'book-open' : item.type === 'pdf' ? 'file-text' : 'image'}" class="w-8 h-8 text-[#2B1B4A]/50"></i>
+               </div>`;
+
+          return `
+            <button type="button" data-item-id="${escapeHtml(item.item_id)}" class="item-card text-left bg-white rounded-3xl overflow-hidden card-shadow border border-[#EADFC7] flex flex-col active:scale-[0.98] transition">
+              <div class="relative aspect-[4/3] w-full overflow-hidden">
+                ${coverHtml}
+                <span class="absolute top-2 left-2 text-[9px] font-semibold px-2 py-0.5 rounded-full shadow-sm ${badgeStyle}">
+                  ${badgeText}
+                </span>
+                ${item.unlocked ? '' : `
+                  <div class="absolute inset-0 flex items-center justify-center">
+                    <div class="w-9 h-9 rounded-full bg-[#2B1B4A]/90 text-[#E9D6A5] flex items-center justify-center border border-[#C9A24B]/60">
+                      <i data-lucide="${item.visibility === 'ON_SALE' ? 'shopping-bag' : 'lock'}" class="w-4 h-4"></i>
+                    </div>
+                  </div>
+                `}
+              </div>
+              <div class="p-3 flex-1 flex flex-col justify-between">
+                <div>
+                  <p class="text-[10px] font-medium text-[#7A5915] mb-0.5 truncate">${escapeHtml(item.category || '')}</p>
+                  <p class="font-serif-thai text-xs font-bold text-[#2B1B4A] leading-snug mb-1">${escapeHtml(item.title)}</p>
+                </div>
+                <p class="text-[10px] text-[#2B1B4A]/60 leading-tight">${escapeHtml(item.subtitle || '')}</p>
+              </div>
+            </button>
+          `;
+        }).join('');
+
+        grid.querySelectorAll('.item-card').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const item = state.items.find((i) => String(i.item_id) === btn.dataset.itemId);
+            if (item) openItemModal(item);
+          });
+        });
+      }
+
+      document.querySelectorAll('.nav-tab').forEach((btn) => {
+        const active = btn.dataset.tab === state.tab;
+        btn.classList.toggle('bg-[#F3E9D2]', active);
+        btn.classList.toggle('text-[#2B1B4A]', active);
+        btn.classList.toggle('text-[#2B1B4A]/60', !active);
+      });
+
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function openItemModal(item) {
+      document.getElementById('modalBadge').textContent = item.category || '';
+      document.getElementById('modalTitle').textContent = item.title || '';
+      const body = document.getElementById('modalBody');
+
+      // กรณีไม่มีสิทธิ์ (COMING_SOON / ON_SALE)
+      if (!item.unlocked) {
+        const isOnSale = item.visibility === 'ON_SALE';
+        body.innerHTML = `
+          <div class="bg-white rounded-2xl p-5 border border-[#EADFC7] text-center space-y-3">
+            <div class="w-14 h-14 mx-auto rounded-full bg-[#FBF6EA] border border-[#C9A24B]/60 flex items-center justify-center">
+              <i data-lucide="${isOnSale ? 'shopping-bag' : 'lock'}" class="w-6 h-6 text-[#2B1B4A]"></i>
+            </div>
+            <p class="font-serif-thai text-base font-bold text-[#2B1B4A]">
+              ${isOnSale ? 'เปิดให้สั่งซื้อแล้วค่ะ' : 'เปิดให้เป็นเจ้าของเร็วๆ นี้ค่ะ'}
+            </p>
+            <p class="text-xs text-[#2B1B4A]/70 leading-relaxed">
+              ${isOnSale
+                ? 'กดปุ่มด้านล่างเพื่อทักแอดมินสั่งซื้อหรือแจ้งปลดล็อกสิทธิ์ได้เลยค่ะ'
+                : 'ติดตามอัปเดตวันเปิดจองได้ทาง LINE OA @1sbucha นะคะ'}
+            </p>
+            <button id="modalBuyBtn" type="button" class="w-full py-2.5 rounded-2xl bg-[#2B1B4A] text-[#FBF6EA] text-xs font-semibold flex items-center justify-center gap-1.5">
+              <i data-lucide="message-circle" class="w-4 h-4 text-[#C9A24B]"></i>
+              <span>${isOnSale ? 'สั่งซื้อสินค้านี้ทาง @1sbucha' : 'สอบถามเพิ่มเติม @1sbucha'}</span>
+            </button>
+          </div>
+        `;
+        body.querySelector('#modalBuyBtn').addEventListener('click', () => openExternal(item.buy_url));
+      } else if (item.type === 'wallpaper') {
+        body.innerHTML = `
+          <div class="bg-[#EFE6F7] border border-[#D8C6EB] rounded-2xl px-3.5 py-2 flex items-center gap-2">
+            <i data-lucide="hand" class="w-4 h-4 text-[#2B1B4A] shrink-0"></i>
+            <p class="text-[11px] text-[#2B1B4A] font-medium">กดค้างที่รูปด้านล่าง แล้วเลือก “บันทึกรูปภาพ”</p>
+          </div>
+          ${item.content_url || item.cover_url
+            ? `<div class="bg-white rounded-2xl p-2 border border-[#EADFC7]">
+                 <img src="${escapeHtml(item.content_url || item.cover_url)}" alt="${escapeHtml(item.title)}" class="allow-save-img w-full h-auto rounded-xl block" />
+               </div>`
+            : `<div class="bg-white rounded-2xl p-6 border border-[#EADFC7] text-center text-xs text-[#2B1B4A]/60">ยังไม่ได้ใส่ลิงก์รูปภาพในชีทค่ะ</div>`}
+        `;
+      } else if (item.type === 'guide') {
+        renderGuideModal(body, item);
+      } else if (item.type === 'pdf') {
+        state.pdfMode = item.page_images && item.page_images.length ? 'cards' : 'file';
+        renderPdfModal(body, item);
+      }
+
+      document.getElementById('modalOverlay').classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderGuideModal(body, item) {
+      const label = encodeURIComponent(`${formatPhone(state.member && state.member.phone)} · 1SBUCHA`);
+      const wmStyle = state.watermarkOn
+        ? `background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='140'%3E%3Ctext x='16' y='78' transform='rotate(-24 110 70)' fill='%232B1B4A' fill-opacity='0.06' font-family='sans-serif' font-size='13' font-weight='600'%3E${label}%3C/text%3E%3C/svg%3E");background-repeat:repeat;`
+        : '';
+
+      body.innerHTML = `
+        <div class="flex items-center justify-between bg-white rounded-2xl px-3.5 py-2 border border-[#EADFC7]">
+          <span class="text-[11px] font-medium text-[#2B1B4A]">แสดงลายน้ำระบุตัวตน</span>
+          <button id="toggleWmBtn" type="button" class="text-[11px] font-semibold px-3 py-1 rounded-full ${state.watermarkOn ? 'bg-[#2B1B4A] text-[#FBF6EA]' : 'bg-[#F3E9D2] text-[#2B1B4A]'}">
+            ${state.watermarkOn ? 'เปิดอยู่' : 'ปิดอยู่'}
+          </button>
+        </div>
+        <div class="bg-white rounded-2xl p-4 border border-[#EADFC7] text-xs text-[#2B1B4A] leading-relaxed" style="${wmStyle}">
+          ${item.guide_html || `<p>${escapeHtml(item.subtitle || '')}</p>`}
+        </div>
+      `;
+
+      body.querySelector('#toggleWmBtn').addEventListener('click', () => {
+        state.watermarkOn = !state.watermarkOn;
+        renderGuideModal(body, item);
+        if (window.lucide) lucide.createIcons();
+      });
+    }
+
+    function renderPdfModal(body, item) {
+      const isCards = state.pdfMode === 'cards';
+      const pages = item.page_images && item.page_images.length ? item.page_images : [];
+
+      body.innerHTML = `
+        <div class="grid grid-cols-2 gap-1.5 bg-[#F3E9D2] p-1 rounded-2xl">
+          <button id="pdfCardsBtn" type="button" class="text-[11px] font-semibold py-2 rounded-xl ${isCards ? 'bg-[#2B1B4A] text-[#FBF6EA]' : 'text-[#2B1B4A]/70'}">
+            แบบรูป (กดค้างเซฟได้)
+          </button>
+          <button id="pdfFileBtn" type="button" class="text-[11px] font-semibold py-2 rounded-xl ${!isCards ? 'bg-[#2B1B4A] text-[#FBF6EA]' : 'text-[#2B1B4A]/70'}">
+            ไฟล์ PDF ต้นฉบับ
+          </button>
+        </div>
+        ${isCards
+          ? (pages.length
+              ? pages.map((url, idx) => `
+                  <div class="bg-white rounded-2xl p-2 border border-[#EADFC7]">
+                    <p class="text-[10px] font-semibold text-[#7A5915] px-1 mb-1">หน้าที่ ${idx + 1} (กดค้างเพื่อเซฟ)</p>
+                    <img src="${escapeHtml(url)}" alt="หน้า ${idx + 1}" class="allow-save-img w-full h-auto rounded-xl block" />
+                  </div>
+                `).join('')
+              : `<div class="bg-white rounded-2xl p-5 border border-[#EADFC7] text-center text-xs text-[#2B1B4A]/65">
+                   ยังไม่ได้เพิ่มลิงก์รูปแต่ละหน้าในช่อง page_images ค่ะ<br />ลองสลับไปกดเปิด <strong>ไฟล์ PDF ต้นฉบับ</strong> ได้เลยนะคะ
+                 </div>`)
+          : `<div class="bg-white rounded-2xl p-5 border border-[#EADFC7] text-center space-y-3">
+               <div class="w-12 h-12 mx-auto rounded-2xl bg-[#FBF6EA] border border-[#C9A24B]/60 flex items-center justify-center">
+                 <i data-lucide="external-link" class="w-5 h-5 text-[#2B1B4A]"></i>
+               </div>
+               <p class="text-xs text-[#2B1B4A]/75 leading-relaxed">
+                 กดปุ่มด้านล่างเพื่อเปิดไฟล์ PDF ใน Safari หรือ Chrome แล้วกดบันทึกไฟล์ลงเครื่องได้เลยค่ะ
+               </p>
+               <button id="openPdfExtBtn" type="button" class="w-full py-2.5 rounded-2xl bg-[#2B1B4A] text-[#FBF6EA] text-xs font-semibold">
+                 เปิดดู / ดาวน์โหลด PDF
+               </button>
+             </div>`
+        }
+      `;
+
+      body.querySelector('#pdfCardsBtn').addEventListener('click', () => {
+        state.pdfMode = 'cards';
+        renderPdfModal(body, item);
+        if (window.lucide) lucide.createIcons();
+      });
+      body.querySelector('#pdfFileBtn').addEventListener('click', () => {
+        state.pdfMode = 'file';
+        renderPdfModal(body, item);
+        if (window.lucide) lucide.createIcons();
+      });
+      const extBtn = body.querySelector('#openPdfExtBtn');
+      if (extBtn) {
+        extBtn.addEventListener('click', () => {
+          if (!item.content_url) {
+            showToast('ยังไม่ได้ใส่ลิงก์ไฟล์ PDF ในแท็บ Library ค่ะ');
+            return;
+          }
+          openExternal(item.content_url);
+        });
+      }
+    }
+
+    function closeModal() {
+      document.getElementById('modalOverlay').classList.add('hidden');
+    }
+
+    // ผูกเบอร์โทรครั้งแรก (POST)
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const cleaned = document.getElementById('phoneInput').value.replace(/\D/g, '');
+      const errEl = document.getElementById('phoneError');
+      const btn = document.getElementById('bindSubmitBtn');
+      const btnText = document.getElementById('bindBtnText');
+
+      if (cleaned.length < 9 || cleaned.length > 10) {
+        errEl.textContent = 'กรุณากรอกเบอร์โทรศัพท์ 9–10 หลักให้ถูกต้องค่ะ';
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      errEl.classList.add('hidden');
+      btn.disabled = true;
+      btnText.textContent = 'กำลังตรวจสอบ...';
+
+      try {
+        const res = await fetch(APP_CONFIG.GAS_API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // ลดปัญหา CORS preflight กับ GAS
+          body: JSON.stringify({ userId: state.lineUserId, phone: cleaned }),
+          cache: 'no-store',
+          redirect: 'follow',
+        });
+        const data = await res.json();
+
+        if (data.status === 'MAINTENANCE') {
+          document.getElementById('maintenanceMsg').textContent =
+            data.message || 'ระบบกำลังปรับปรุงชั่วคราวค่ะ กรุณากลับมาใหม่อีกครั้งนะคะ';
+          showPhase('maintenance');
+          return;
+        }
+
+        if (data.error) {
+          errEl.textContent = data.error;
+          errEl.classList.remove('hidden');
+          return;
+        }
+
+        state.isVip = Boolean(data.isVip);
+        state.member = data.member;
+        state.items = Array.isArray(data.items) ? data.items : [];
+        showPhase('hub');
+        showToast('ผูกบัญชีเรียบร้อยค่ะ ครั้งต่อไปเปิดมาเข้าคลังได้เลย');
+      } catch {
+        errEl.textContent = 'การเชื่อมต่อขัดข้อง กรุณาลองใหม่อีกครั้งนะคะ';
+        errEl.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+        btnText.textContent = 'ผูกบัญชีและเข้าสู่คลังของฉัน';
+      }
+    });
+
+    document.querySelectorAll('.nav-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.tab = btn.dataset.tab;
+        renderHub();
+      });
+    });
+
+    document.getElementById('modalCloseBtn').addEventListener('click', closeModal);
+    document.getElementById('modalOverlay').addEventListener('click', (e) => {
+      if (e.target.id === 'modalOverlay') closeModal();
+    });
+    document.getElementById('retryMaintenanceBtn').addEventListener('click', initApp);
+    document.getElementById('retryErrorBtn').addEventListener('click', initApp);
+
+    document.addEventListener('DOMContentLoaded', initApp);
+  </script>
+</body>
+</html>
