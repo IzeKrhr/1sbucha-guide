@@ -465,7 +465,7 @@
       const vipBadge = document.getElementById('vipBadge');
       const unlockedCount = document.getElementById('unlockedCount');
 
-      nameLabel.textContent = (state.member && state.member.name) || state.lineDisplayName || 'คุณลูกค้า';
+      nameLabel.textContent = state.lineDisplayName || (state.member && state.member.name) || 'คุณลูกค้า';
       phoneLabel.textContent = state.member && state.member.phone
         ? `เบอร์ที่ผูกไว้: ${formatPhone(state.member.phone)}`
         : '';
