@@ -42,6 +42,15 @@
       pointer-events: auto !important;
     }
 
+    /* ป้องกันการกดค้าง/ลากดาวน์โหลดสำหรับรูปปกและภาพตัวอย่างทั้งหมด */
+    .no-save-img {
+      -webkit-touch-callout: none !important;
+      -webkit-user-select: none !important;
+      user-select: none !important;
+      -webkit-user-drag: none !important;
+      pointer-events: none !important;
+    }
+
     .card-shadow {
       box-shadow: 0 10px 28px -12px rgba(43, 27, 74, 0.14);
     }
@@ -579,7 +588,7 @@
                 : 'bg-white/95 text-[#2B1B4A]/75 border border-[#D8CBB0]');
 
           const coverHtml = group.cover_url
-            ? `<img src="${escapeHtml(group.cover_url)}" alt="${escapeHtml(group.title)}" class="w-full h-full object-cover ${group.unlocked ? '' : 'opacity-50 grayscale-[30%]'}" />`
+            ? `<img src="${escapeHtml(group.cover_url)}" alt="${escapeHtml(group.title)}" draggable="false" class="no-save-img w-full h-full object-cover ${group.unlocked ? '' : 'opacity-50 grayscale-[30%]'}" />`
             : `<div class="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#EFE6F7] to-[#F3E9D2]">
                  <i data-lucide="${group.type === 'guide' ? 'book-open' : group.type === 'pdf' ? 'file-text' : 'image'}" class="w-8 h-8 text-[#2B1B4A]/60"></i>
                </div>`;
@@ -661,7 +670,7 @@
               : (item.visibility === 'ON_SALE' ? 'เปิดขายอยู่ · แตะเพื่อสั่งซื้อ' : 'เปิดให้เป็นเจ้าของเร็วๆ นี้');
 
             const thumbHtml = item.cover_url
-              ? `<img src="${escapeHtml(item.cover_url)}" alt="${escapeHtml(item.title)}" class="w-10 h-10 rounded-xl object-cover shrink-0 ${item.unlocked ? '' : 'opacity-50 grayscale-[30%]'}" />`
+              ? `<img src="${escapeHtml(item.cover_url)}" alt="${escapeHtml(item.title)}" draggable="false" class="no-save-img w-10 h-10 rounded-xl object-cover shrink-0 ${item.unlocked ? '' : 'opacity-50 grayscale-[30%]'}" />`
               : `<div class="w-10 h-10 rounded-xl ${item.unlocked ? 'bg-[#EFE6F7] text-[#2B1B4A]' : 'bg-[#F3E9D2] text-[#7A5915]'} flex items-center justify-center shrink-0">
                    <i data-lucide="${iconName}" class="w-4 h-4"></i>
                  </div>`;
@@ -988,8 +997,14 @@
     document.getElementById('retryMaintenanceBtn').addEventListener('click', initApp);
     document.getElementById('retryErrorBtn').addEventListener('click', initApp);
 
+    // บล็อกเมนูคลิกขวา/กดค้างบนรูปปกและรูปที่ไม่ได้อนุญาตให้เซฟ
+    document.addEventListener('contextmenu', (e) => {
+      if (e.target && e.target.tagName === 'IMG' && !e.target.classList.contains('allow-save-img')) {
+        e.preventDefault();
+      }
+    });
+
     document.addEventListener('DOMContentLoaded', initApp);
   </script>
 </body>
 </html>
-
