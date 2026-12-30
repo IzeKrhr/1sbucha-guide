@@ -251,6 +251,7 @@
       isVip: false,
       member: null,
       items: [],
+      categoryCovers: {},
       tab: 'all',
       pdfMode: 'cards',
     };
@@ -345,6 +346,7 @@
       state.isVip = Boolean(data.isVip);
       state.member = data.member || { name: state.lineDisplayName, phone: '' };
       state.items = Array.isArray(data.items) ? data.items : [];
+      state.categoryCovers = (data.categoryCovers && typeof data.categoryCovers === 'object') ? data.categoryCovers : {};
       showPhase('hub');
     }
 
@@ -410,6 +412,12 @@
         const hasOnSale = lockedItems.some((i) => i.visibility === 'ON_SALE');
         const visibility = anyUnlocked ? 'UNLOCKED' : (hasOnSale ? 'ON_SALE' : 'COMING_SOON');
         const coverItem = unlockedItems.find((i) => i.cover_url) || g.items.find((i) => i.cover_url);
+        const catMap = state.categoryCovers || {};
+        const groupCoverUrl =
+          catMap[String(g.key || '').trim().toLowerCase()] ||
+          catMap[String(g.type || '').trim().toLowerCase()] ||
+          catMap[String(g.title || '').trim().toLowerCase()] ||
+          (coverItem ? coverItem.cover_url : '');
 
         let subtitle = '';
         if (anyUnlocked && lockedItems.length === 0) {
@@ -430,11 +438,80 @@
           unlockedCount: unlockedItems.length,
           lockedCount: lockedItems.length,
           visibility,
-          cover_url: coverItem ? coverItem.cover_url : '',
+          cover_url: groupCoverUrl,
           subtitle,
           badgeText,
         };
       });
+    }
+
+    // รวมรายการ Sabbath ที่เป็นเทศกาลเดียวกันปีเดียวกัน (pdf + wallpaper) ให้เหลือ 1 แถว แล้วสลับดูรูป/PDF ด้านใน
+    function mergeSabbathItems(items) {
+      const result = [];
+      const sabbathMap = new Map();
+
+      items.forEach((item) => {
+        const catNorm = String(item.category || '').trim().toLowerCase();
+        if (catNorm !== 'sabbath') {
+          result.push(item);
+          return;
+        }
+
+        // จับกลุ่มจากชื่อเทศกาล+ปี (เช่น "imbolc 2027")
+        const key = String(item.title || item.item_id || '').trim().toLowerCase();
+        if (!sabbathMap.has(key)) {
+          const base = {
+            ...item,
+            item_id: `__sabbath_${key.replace(/\s+/g, '_')}`,
+            type: 'pdf',
+            category: item.category || 'Sabbath',
+            page_images: [],
+            content_url: '',
+            game_url: '',
+            cover_url: item.cover_url || '',
+            unlocked: false,
+            visibility: 'HIDE',
+            _visList: [],
+          };
+          sabbathMap.set(key, base);
+          result.push(base);
+        }
+
+        const merged = sabbathMap.get(key);
+        if (item.unlocked) merged.unlocked = true;
+        if (item.visibility) merged._visList.push(item.visibility);
+        if (!merged.cover_url && item.cover_url) merged.cover_url = item.cover_url;
+        if (!merged.buy_url && item.buy_url) merged.buy_url = item.buy_url;
+
+        if (item.type === 'pdf') {
+          if (item.content_url) merged.content_url = item.content_url;
+          if (Array.isArray(item.page_images)) {
+            item.page_images.forEach((u) => {
+              if (u && !merged.page_images.includes(u)) merged.page_images.push(u);
+            });
+          }
+        } else if (item.type === 'wallpaper') {
+          const wpUrl = item.content_url || item.cover_url;
+          if (wpUrl && !merged.page_images.includes(wpUrl)) {
+            merged.page_images.push(wpUrl);
+          }
+        } else if (item.type === 'game') {
+          if (item.content_url) merged.game_url = item.content_url;
+        }
+      });
+
+      sabbathMap.forEach((m) => {
+        if (m.unlocked) {
+          m.visibility = 'UNLOCKED';
+        } else if (m._visList.includes('ON_SALE')) {
+          m.visibility = 'ON_SALE';
+        } else if (m._visList.includes('COMING_SOON')) {
+          m.visibility = 'COMING_SOON';
+        }
+        delete m._visList;
+      });
+
+      return result;
     }
 
     // สร้างปุ่มย้อนกลับไปหน้ารายการในหมวดเดียวกัน
@@ -470,11 +547,12 @@
         ? `เบอร์ที่ผูกไว้: ${formatPhone(state.member.phone)}`
         : '';
       vipBadge.classList.toggle('hidden', !state.isVip);
-      unlockedCount.textContent = state.items.filter((i) => i.unlocked).length;
+      const mergedItems = mergeSabbathItems(state.items);
+      unlockedCount.textContent = mergedItems.filter((i) => i.unlocked).length;
 
       const filteredItems = state.tab === 'all'
-        ? state.items
-        : state.items.filter((item) => item.type === state.tab);
+        ? mergedItems
+        : mergedItems.filter((item) => item.type === state.tab);
 
       const displayGroups = groupItemsByCategory(filteredItems);
 
@@ -662,7 +740,9 @@
       } else if (item.type === 'guide') {
         renderGuideModal(body, item, backGroup);
       } else if (item.type === 'pdf') {
-        state.pdfMode = item.page_images && item.page_images.length ? 'cards' : 'file';
+        state.pdfMode = item.page_images && item.page_images.length
+          ? 'cards'
+          : (item.content_url ? 'file' : (item.game_url ? 'game' : 'file'));
         renderPdfModal(body, item, backGroup);
       }
 
@@ -734,18 +814,27 @@
     }
 
     function renderPdfModal(body, item, backGroup) {
+      const hasGame = !!item.game_url;
+      if (!hasGame && state.pdfMode === 'game') state.pdfMode = 'cards';
       const isCards = state.pdfMode === 'cards';
+      const isFile = state.pdfMode === 'file';
+      const isGame = state.pdfMode === 'game' && hasGame;
       const pages = item.page_images && item.page_images.length ? item.page_images : [];
 
       body.innerHTML = `
         ${buildBackButtonHtml(backGroup)}
-        <div class="grid grid-cols-2 gap-1.5 bg-[#F3E9D2] p-1 rounded-2xl">
+        <div class="grid ${hasGame ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5 bg-[#F3E9D2] p-1 rounded-2xl">
           <button id="pdfCardsBtn" type="button" class="text-[11px] font-semibold py-2 rounded-xl ${isCards ? 'bg-[#2B1B4A] text-[#FBF6EA]' : 'text-[#2B1B4A]/70'}">
-            แบบรูป (กดค้างเซฟได้)
+            ${hasGame ? 'แบบรูป' : 'แบบรูป (กดค้างเซฟได้)'}
           </button>
-          <button id="pdfFileBtn" type="button" class="text-[11px] font-semibold py-2 rounded-xl ${!isCards ? 'bg-[#2B1B4A] text-[#FBF6EA]' : 'text-[#2B1B4A]/70'}">
-            ไฟล์ PDF ต้นฉบับ
+          <button id="pdfFileBtn" type="button" class="text-[11px] font-semibold py-2 rounded-xl ${isFile ? 'bg-[#2B1B4A] text-[#FBF6EA]' : 'text-[#2B1B4A]/70'}">
+            ${hasGame ? 'ไฟล์ PDF' : 'ไฟล์ PDF ต้นฉบับ'}
           </button>
+          ${hasGame ? `
+            <button id="pdfGameBtn" type="button" class="text-[11px] font-semibold py-2 rounded-xl ${isGame ? 'bg-[#2B1B4A] text-[#FBF6EA]' : 'text-[#2B1B4A]/70'}">
+              เล่นเกม
+            </button>
+          ` : ''}
         </div>
         ${isCards
           ? (pages.length
@@ -758,17 +847,32 @@
               : `<div class="bg-white rounded-2xl p-5 border border-[#EADFC7] text-center text-xs text-[#2B1B4A]/65">
                    ยังไม่ได้เพิ่มลิงก์รูปแต่ละหน้าในช่อง page_images ค่ะ<br />ลองสลับไปกดเปิด <strong>ไฟล์ PDF ต้นฉบับ</strong> ได้เลยนะคะ
                  </div>`)
-          : `<div class="bg-white rounded-2xl p-5 border border-[#EADFC7] text-center space-y-3">
-               <div class="w-12 h-12 mx-auto rounded-2xl bg-[#FBF6EA] border border-[#C9A24B]/60 flex items-center justify-center">
-                 <i data-lucide="external-link" class="w-5 h-5 text-[#2B1B4A]"></i>
-               </div>
-               <p class="text-xs text-[#2B1B4A]/75 leading-relaxed">
-                 กดปุ่มด้านล่างเพื่อเปิดไฟล์ PDF ใน Safari หรือ Chrome แล้วกดบันทึกไฟล์ลงเครื่องได้เลยค่ะ
-               </p>
-               <button id="openPdfExtBtn" type="button" class="w-full py-2.5 rounded-2xl bg-[#2B1B4A] text-[#FBF6EA] text-xs font-semibold">
-                 เปิดดู / ดาวน์โหลด PDF
-               </button>
-             </div>`
+          : isGame
+            ? `<div class="space-y-2">
+                 <div class="bg-[#170a2b] rounded-2xl overflow-hidden border border-[#C9A24B]/50">
+                   <iframe
+                     src="${escapeHtml(item.game_url)}"
+                     title="${escapeHtml(item.title || 'Mini Game')}"
+                     class="w-full border-0 block"
+                     style="height:70vh;min-height:520px;"
+                     allow="fullscreen"
+                     loading="lazy"></iframe>
+                 </div>
+                 <button id="openGameExtBtn" type="button" class="w-full py-2 rounded-xl bg-white border border-[#EADFC7] text-[11px] font-semibold text-[#2B1B4A]">
+                   เปิดเกมแบบเต็มหน้าจอ
+                 </button>
+               </div>`
+            : `<div class="bg-white rounded-2xl p-5 border border-[#EADFC7] text-center space-y-3">
+                 <div class="w-12 h-12 mx-auto rounded-2xl bg-[#FBF6EA] border border-[#C9A24B]/60 flex items-center justify-center">
+                   <i data-lucide="external-link" class="w-5 h-5 text-[#2B1B4A]"></i>
+                 </div>
+                 <p class="text-xs text-[#2B1B4A]/75 leading-relaxed">
+                   กดปุ่มด้านล่างเพื่อเปิดไฟล์ PDF ใน Safari หรือ Chrome แล้วกดบันทึกไฟล์ลงเครื่องได้เลยค่ะ
+                 </p>
+                 <button id="openPdfExtBtn" type="button" class="w-full py-2.5 rounded-2xl bg-[#2B1B4A] text-[#FBF6EA] text-xs font-semibold">
+                   เปิดดู / ดาวน์โหลด PDF
+                 </button>
+               </div>`
         }
       `;
 
@@ -784,6 +888,20 @@
         renderPdfModal(body, item, backGroup);
         if (window.lucide) lucide.createIcons();
       });
+      const gameBtn = body.querySelector('#pdfGameBtn');
+      if (gameBtn) {
+        gameBtn.addEventListener('click', () => {
+          state.pdfMode = 'game';
+          renderPdfModal(body, item, backGroup);
+          if (window.lucide) lucide.createIcons();
+        });
+      }
+      const gameExtBtn = body.querySelector('#openGameExtBtn');
+      if (gameExtBtn) {
+        gameExtBtn.addEventListener('click', () => {
+          openExternal(item.game_url);
+        });
+      }
       const extBtn = body.querySelector('#openPdfExtBtn');
       if (extBtn) {
         extBtn.addEventListener('click', () => {
@@ -844,6 +962,7 @@
         state.isVip = Boolean(data.isVip);
         state.member = data.member;
         state.items = Array.isArray(data.items) ? data.items : [];
+        state.categoryCovers = (data.categoryCovers && typeof data.categoryCovers === 'object') ? data.categoryCovers : {};
         showPhase('hub');
         showToast('ผูกบัญชีเรียบร้อยค่ะ ครั้งต่อไปเปิดมาเข้าคลังได้เลย');
       } catch {
