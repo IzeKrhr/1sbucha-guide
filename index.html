@@ -439,10 +439,21 @@
       });
 
       return Array.from(map.values()).map((g) => {
+        const keyNorm = String(g.key || '').trim().toLowerCase().replace(/\s+/g, '');
+        const isTwelveNights = keyNorm === 'twelvenight' || keyNorm === 'twelvenights';
+
         const unlockedItems = g.items.filter((i) => i.unlocked);
-        const lockedItems = g.items.filter((i) => !i.unlocked);
+        const rawLockedItems = g.items.filter((i) => !i.unlocked);
         const anyUnlocked = unlockedItems.length > 0;
-        const hasOnSale = lockedItems.some((i) => i.visibility === 'ON_SALE');
+
+        // สำหรับ Twelve Nights: ถ้ามีสิทธิ์เข้าถึงให้แสดงเฉพาะไฟล์ที่มีสิทธิ์ ที่เหลือซ่อน
+        const visibleItems = (isTwelveNights && anyUnlocked) ? unlockedItems : g.items;
+        const lockedItems = (isTwelveNights && anyUnlocked) ? [] : rawLockedItems;
+
+        // สำหรับ Twelve Nights: ถ้าไม่มีสิทธิ์เข้าถึงเลย ให้แสดงเป็น ON_SALE และกดเข้าหน้าสั่งซื้อเลยไม่ขึ้นลิสต์
+        const hasOnSale = (isTwelveNights && !anyUnlocked)
+          ? true
+          : lockedItems.some((i) => i.visibility === 'ON_SALE');
         const visibility = anyUnlocked ? 'UNLOCKED' : (hasOnSale ? 'ON_SALE' : 'COMING_SOON');
         const comingSoonWithDate = lockedItems.find((i) => i.visibility === 'COMING_SOON' && String(i.release_date || '').trim())
           || lockedItems.find((i) => String(i.release_date || '').trim());
@@ -462,6 +473,8 @@
           subtitle = `เปิดดูได้ ${unlockedItems.length} รายการ`;
         } else if (anyUnlocked && lockedItems.length > 0) {
           subtitle = `เปิดดูได้ ${unlockedItems.length} · อื่นๆ ${lockedItems.length} รายการ`;
+        } else if (isTwelveNights && !anyUnlocked) {
+          subtitle = 'กดสั่งซื้อทาง LINE OA @1sbucha';
         } else if (hasOnSale) {
           subtitle = `${lockedItems.length} รายการ · กดสั่งซื้อทาง LINE OA`;
         } else {
@@ -474,6 +487,8 @@
 
         return {
           ...g,
+          items: visibleItems,
+          isTwelveNights,
           unlocked: anyUnlocked,
           unlockedCount: unlockedItems.length,
           lockedCount: lockedItems.length,
@@ -677,8 +692,22 @@
           btn.addEventListener('click', () => {
             const group = displayGroups.find((g) => g.key === btn.dataset.groupKey);
             if (!group) return;
-            // ถ้าเป็นหมวดเครื่องราง หรือมีมากกว่า 1 รายการ ให้เปิดหน้ารายชื่อก่อน
-            if (group.type === 'guide' || group.items.length > 1) {
+            // สำหรับ Twelve Nights ถ้าไม่มีสิทธิ์เลย ให้เปิดหน้า ON_SALE ตรงๆ ไม่ต้องขึ้นลิสต์
+            if (group.isTwelveNights && !group.unlocked) {
+              openItemModal({
+                item_id: '__twelvenights_on_sale__',
+                category: group.title || 'Twelve Nights',
+                title: group.title || 'Twelve Nights',
+                type: group.type || 'wallpaper',
+                unlocked: false,
+                visibility: 'ON_SALE',
+                buy_url: group.buy_url || APP_CONFIG.DEFAULT_BUY_URL,
+                release_date: '',
+              }, null);
+              return;
+            }
+            // ถ้าเป็นหมวดเครื่องราง Twelve Nights (ที่มีสิทธิ์) หรือมีมากกว่า 1 รายการ ให้เปิดหน้ารายชื่อก่อน
+            if (group.type === 'guide' || group.isTwelveNights || group.items.length > 1) {
               openGroupModal(group);
             } else if (group.items[0]) {
               openItemModal(group.items[0], null);
