@@ -176,6 +176,20 @@
             ตอนนี้คุณมีสิทธิ์เข้าใช้งาน <strong id="unlockedCount" class="text-[#2B1B4A]">0</strong> รายการค่ะ
           </p>
           <p id="memberPhoneLabel" class="text-[10px] text-[#2B1B4A]/50 mt-0.5"></p>
+          <!-- ปุ่มสลับมุมมองทดสอบ เฉพาะเบอร์ไอซ์ (0839028526) -->
+          <div id="previewControlWrap" class="hidden mt-2.5 pt-2.5 border-t border-[#F0E6D2] flex items-center justify-between gap-2">
+            <span id="previewModeNote" class="text-[10px] text-[#7A5915] font-medium">
+              โหมดทดสอบสำหรับแอดมิน
+            </span>
+            <button id="previewToggleBtn" type="button" class="inline-flex items-center gap-1 text-[10px] font-semibold px-2.5 py-1 rounded-full border border-[#C9A24B] bg-[#FBF6EA] text-[#2B1B4A] active:scale-95 transition">
+              <i data-lucide="eye" class="w-3 h-3 text-[#7A5915]"></i>
+              <span id="previewToggleText">ดูแบบลูกค้าปกติ</span>
+            </button>
+          </div>
+          <div id="previewBanner" class="hidden mt-2 px-3 py-1.5 rounded-xl bg-[#2B1B4A] text-[#E9D6A5] text-[10px] font-medium flex items-center gap-1.5">
+            <i data-lucide="shield-alert" class="w-3.5 h-3.5 shrink-0"></i>
+            <span>กำลังดูมุมมองลูกค้าปกติ (ซ่อนสิทธิ์ VIP เพื่อทดสอบหน้าจอ)</span>
+          </div>
         </div>
       </div>
 
@@ -252,12 +266,14 @@
       LIFF_ID: '2011794620-dxoRmHEn',
       GAS_API_URL: 'https://script.google.com/macros/s/AKfycbyP_XWE3gjb7Pa58YdVoyIXZwLTHLDg2ZgnQXd6DYNheP_kYSvwaIRkmFFWpAAuRMa0/exec',
       DEFAULT_BUY_URL: 'https://line.me/R/ti/p/@1sbucha',
+      PREVIEW_ADMIN_PHONE: '0839028526',
     };
 
     const state = {
       lineUserId: '',
       lineDisplayName: '',
       isVip: false,
+      previewNormal: false,
       member: null,
       items: [],
       categoryCovers: {},
@@ -299,8 +315,14 @@
       toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
     }
 
-    function formatPhone(raw) {
+    function normalizePhone(raw) {
       const digits = String(raw || '').replace(/\D/g, '');
+      if (digits.startsWith('66') && digits.length === 11) return '0' + digits.slice(2);
+      return digits;
+    }
+
+    function formatPhone(raw) {
+      const digits = normalizePhone(raw);
       if (digits.length === 10) return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
       return digits;
     }
@@ -328,8 +350,9 @@
     }
 
     // ดึงสิทธิ์ลูกค้าจาก Google Apps Script (GET)
-    async function fetchMemberHub(userId) {
-      const res = await fetch(`${APP_CONFIG.GAS_API_URL}?userId=${encodeURIComponent(userId)}`, {
+    async function fetchMemberHub(userId, previewNormal = false) {
+      const previewQuery = previewNormal ? '&previewNormal=1' : '';
+      const res = await fetch(`${APP_CONFIG.GAS_API_URL}?userId=${encodeURIComponent(userId)}${previewQuery}`, {
         method: 'GET',
         cache: 'no-store',
         redirect: 'follow',
@@ -353,6 +376,7 @@
       }
 
       state.isVip = Boolean(data.isVip);
+      state.previewNormal = Boolean(data.previewNormal);
       state.member = data.member || { name: state.lineDisplayName, phone: '' };
       state.items = Array.isArray(data.items) ? data.items : [];
       state.categoryCovers = (data.categoryCovers && typeof data.categoryCovers === 'object') ? data.categoryCovers : {};
@@ -420,6 +444,11 @@
         const anyUnlocked = unlockedItems.length > 0;
         const hasOnSale = lockedItems.some((i) => i.visibility === 'ON_SALE');
         const visibility = anyUnlocked ? 'UNLOCKED' : (hasOnSale ? 'ON_SALE' : 'COMING_SOON');
+        const comingSoonWithDate = lockedItems.find((i) => i.visibility === 'COMING_SOON' && String(i.release_date || '').trim())
+          || lockedItems.find((i) => String(i.release_date || '').trim());
+        const releaseDate = comingSoonWithDate ? String(comingSoonWithDate.release_date).trim() : '';
+        const firstBuyItem = lockedItems.find((i) => i.visibility === 'ON_SALE' && i.buy_url) || lockedItems.find((i) => i.buy_url);
+        const buyUrl = firstBuyItem ? firstBuyItem.buy_url : '';
         const coverItem = unlockedItems.find((i) => i.cover_url) || g.items.find((i) => i.cover_url);
         const catMap = state.categoryCovers || {};
         const groupCoverUrl =
@@ -433,13 +462,15 @@
           subtitle = `เปิดดูได้ ${unlockedItems.length} รายการ`;
         } else if (anyUnlocked && lockedItems.length > 0) {
           subtitle = `เปิดดูได้ ${unlockedItems.length} · อื่นๆ ${lockedItems.length} รายการ`;
+        } else if (hasOnSale) {
+          subtitle = `${lockedItems.length} รายการ · กดสั่งซื้อทาง LINE OA`;
         } else {
-          subtitle = `${lockedItems.length} รายการ · ${hasOnSale ? 'เปิดขายอยู่' : 'เร็วๆ นี้'}`;
+          subtitle = `${lockedItems.length} รายการ · ${releaseDate ? 'เปิดจอง ' + releaseDate : 'เปิดจองเร็วๆ นี้'}`;
         }
 
         const badgeText = anyUnlocked
           ? (g.type === 'guide' ? `${unlockedItems.length} คู่มือ` : `${unlockedItems.length} รายการ`)
-          : (hasOnSale ? 'เปิดขายอยู่' : 'เร็วๆ นี้');
+          : (hasOnSale ? 'สั่งซื้อได้' : (releaseDate || 'เปิดจองเร็วๆ นี้'));
 
         return {
           ...g,
@@ -447,6 +478,8 @@
           unlockedCount: unlockedItems.length,
           lockedCount: lockedItems.length,
           visibility,
+          release_date: releaseDate,
+          buy_url: buyUrl,
           cover_url: groupCoverUrl,
           subtitle,
           badgeText,
@@ -478,6 +511,7 @@
             content_url: '',
             game_url: '',
             cover_url: item.cover_url || '',
+            release_date: String(item.release_date || '').trim(),
             unlocked: false,
             visibility: 'HIDE',
             _visList: [],
@@ -491,6 +525,9 @@
         if (item.visibility) merged._visList.push(item.visibility);
         if (!merged.cover_url && item.cover_url) merged.cover_url = item.cover_url;
         if (!merged.buy_url && item.buy_url) merged.buy_url = item.buy_url;
+        if (!merged.release_date && String(item.release_date || '').trim()) {
+          merged.release_date = String(item.release_date).trim();
+        }
 
         if (item.type === 'pdf') {
           if (item.content_url) merged.content_url = item.content_url;
@@ -555,7 +592,24 @@
       phoneLabel.textContent = state.member && state.member.phone
         ? `เบอร์ที่ผูกไว้: ${formatPhone(state.member.phone)}`
         : '';
-      vipBadge.classList.toggle('hidden', !state.isVip);
+      vipBadge.classList.toggle('hidden', !state.isVip || state.previewNormal);
+
+      // แสดงปุ่มสลับมุมมองเฉพาะเบอร์ไอซ์ (0839028526)
+      const isIceAdmin = normalizePhone(state.member && state.member.phone) === APP_CONFIG.PREVIEW_ADMIN_PHONE;
+      const previewWrap = document.getElementById('previewControlWrap');
+      const previewToggleText = document.getElementById('previewToggleText');
+      const previewModeNote = document.getElementById('previewModeNote');
+      const previewBanner = document.getElementById('previewBanner');
+      if (previewWrap) {
+        previewWrap.classList.toggle('hidden', !isIceAdmin);
+        if (isIceAdmin) {
+          previewToggleText.textContent = state.previewNormal ? 'กลับเป็นโหมด VIP' : 'ดูแบบลูกค้าปกติ';
+          previewModeNote.textContent = state.previewNormal ? 'กำลังทดสอบหน้าลูกค้าทั่วไป' : 'โหมดทดสอบสำหรับแอดมิน';
+          previewBanner.classList.toggle('hidden', !state.previewNormal);
+        } else {
+          previewBanner.classList.add('hidden');
+        }
+      }
       const mergedItems = mergeSabbathItems(state.items);
       unlockedCount.textContent = mergedItems.filter((i) => i.unlocked).length;
 
@@ -661,22 +715,33 @@
               ? (item.visibility === 'ON_SALE' ? 'shopping-bag' : 'lock')
               : (item.type === 'guide' ? 'book-open' : item.type === 'pdf' ? 'file-text' : 'image');
 
+            const isOnSale = !item.unlocked && item.visibility === 'ON_SALE';
+            const relDate = String(item.release_date || '').trim();
             const statusText = item.unlocked
               ? (item.type === 'guide'
                   ? 'แตะเพื่ออ่านคู่มือและการดูแล'
                   : item.type === 'wallpaper'
                     ? 'ปลดล็อกแล้ว · กดค้างเซฟได้'
                     : 'ปลดล็อกแล้ว · PDF / รูป')
-              : (item.visibility === 'ON_SALE' ? 'เปิดขายอยู่ · แตะเพื่อสั่งซื้อ' : 'เปิดให้เป็นเจ้าของเร็วๆ นี้');
+              : (isOnSale ? 'เปิดขายอยู่ · สั่งซื้อทาง LINE OA' : (relDate ? `เปิดจอง ${relDate}` : 'เปิดจองเร็วๆ นี้'));
 
             const thumbHtml = item.cover_url
-              ? `<img src="${escapeHtml(item.cover_url)}" alt="${escapeHtml(item.title)}" draggable="false" class="no-save-img w-10 h-10 rounded-xl object-cover shrink-0 ${item.unlocked ? '' : 'opacity-50 grayscale-[30%]'}" />`
+              ? `<div class="relative w-10 h-10 rounded-xl overflow-hidden shrink-0">
+                   <img src="${escapeHtml(item.cover_url)}" alt="${escapeHtml(item.title)}" draggable="false" class="no-save-img w-full h-full object-cover ${item.unlocked ? '' : 'opacity-50 grayscale-[30%]'}" />
+                   ${item.unlocked ? '' : `
+                     <div class="absolute inset-0 flex items-center justify-center bg-[#140B26]/15">
+                       <div class="w-5 h-5 rounded-full bg-[#2B1B4A]/90 text-[#E9D6A5] flex items-center justify-center border border-[#C9A24B]/60">
+                         <i data-lucide="${isOnSale ? 'shopping-bag' : 'lock'}" class="w-2.5 h-2.5"></i>
+                       </div>
+                     </div>
+                   `}
+                 </div>`
               : `<div class="w-10 h-10 rounded-xl ${item.unlocked ? 'bg-[#EFE6F7] text-[#2B1B4A]' : 'bg-[#F3E9D2] text-[#7A5915]'} flex items-center justify-center shrink-0">
                    <i data-lucide="${iconName}" class="w-4 h-4"></i>
                  </div>`;
 
             return `
-              <button type="button" data-item-id="${escapeHtml(item.item_id)}" class="group-item-row w-full bg-white hover:bg-[#F3E9D2]/50 rounded-2xl px-3.5 py-3 border border-[#EADFC7] flex items-center justify-between gap-2 text-left transition active:scale-[0.99]">
+              <div data-item-id="${escapeHtml(item.item_id)}" class="group-item-row cursor-pointer w-full bg-white hover:bg-[#F3E9D2]/50 rounded-2xl px-3.5 py-3 border border-[#EADFC7] flex items-center justify-between gap-2 text-left transition active:scale-[0.99]">
                 <div class="flex items-center gap-2.5 min-w-0">
                   ${thumbHtml}
                   <div class="min-w-0">
@@ -684,12 +749,24 @@
                     <p class="text-[10px] text-[#2B1B4A]/60 truncate">${escapeHtml(statusText)}</p>
                   </div>
                 </div>
-                <i data-lucide="chevron-right" class="w-4 h-4 text-[#2B1B4A]/40 shrink-0"></i>
-              </button>
+                ${isOnSale
+                  ? `<button type="button" data-buy-url="${escapeHtml(item.buy_url || APP_CONFIG.DEFAULT_BUY_URL)}" class="quick-buy-btn shrink-0 px-2.5 py-1.5 rounded-full bg-[#C9A24B] text-[#140B26] text-[10px] font-semibold inline-flex items-center gap-1 active:scale-95 transition">
+                       <i data-lucide="shopping-bag" class="w-3 h-3"></i>
+                       <span>สั่งซื้อ</span>
+                     </button>`
+                  : `<i data-lucide="chevron-right" class="w-4 h-4 text-[#2B1B4A]/40 shrink-0"></i>`}
+              </div>
             `;
           }).join('')}
         </div>
       `;
+
+      body.querySelectorAll('.quick-buy-btn').forEach((buyBtn) => {
+        buyBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openExternal(buyBtn.dataset.buyUrl || APP_CONFIG.DEFAULT_BUY_URL);
+        });
+      });
 
       body.querySelectorAll('.group-item-row').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -710,28 +787,34 @@
       // กรณีไม่มีสิทธิ์ (COMING_SOON / ON_SALE)
       if (!item.unlocked) {
         const isOnSale = item.visibility === 'ON_SALE';
+        const relDate = String(item.release_date || '').trim();
         body.innerHTML = `
           ${buildBackButtonHtml(backGroup)}
           <div class="bg-white rounded-2xl p-5 border border-[#EADFC7] text-center space-y-3">
-            <div class="w-14 h-14 mx-auto rounded-full bg-[#FBF6EA] border border-[#C9A24B]/60 flex items-center justify-center">
-              <i data-lucide="${isOnSale ? 'shopping-bag' : 'lock'}" class="w-6 h-6 text-[#2B1B4A]"></i>
+            <div class="w-14 h-14 mx-auto rounded-full bg-[#2B1B4A] border border-[#C9A24B]/70 flex items-center justify-center">
+              <i data-lucide="${isOnSale ? 'shopping-bag' : 'lock'}" class="w-6 h-6 text-[#E9D6A5]"></i>
             </div>
+            ${!isOnSale && relDate
+              ? `<span class="inline-block text-[11px] font-semibold px-3 py-1 rounded-full bg-[#F3E9D2] text-[#2B1B4A] border border-[#E2CFA3]">
+                   เปิดจอง ${escapeHtml(relDate)}
+                 </span>`
+              : ''}
             <p class="font-serif-thai text-base font-bold text-[#2B1B4A]">
-              ${isOnSale ? 'เปิดให้สั่งซื้อแล้วค่ะ' : 'เปิดให้เป็นเจ้าของเร็วๆ นี้ค่ะ'}
+              ${isOnSale ? 'เปิดให้สั่งซื้อแล้วค่ะ' : (relDate ? `เปิดจองวันที่ ${escapeHtml(relDate)}` : 'เปิดให้เป็นเจ้าของเร็วๆ นี้ค่ะ')}
             </p>
             <p class="text-xs text-[#2B1B4A]/70 leading-relaxed">
               ${isOnSale
-                ? 'กดปุ่มด้านล่างเพื่อทักแอดมินสั่งซื้อหรือแจ้งปลดล็อกสิทธิ์ได้เลยค่ะ'
-                : 'ติดตามอัปเดตวันเปิดจองได้ทาง LINE OA @1sbucha นะคะ'}
+                ? 'กดปุ่มด้านล่างเพื่อทัก LINE OA @1sbucha สั่งซื้อหรือแจ้งปลดล็อกสิทธิ์ได้เลยค่ะ'
+                : 'ติดตามรายละเอียดการเปิดจองได้ทาง LINE OA @1sbucha นะคะ'}
             </p>
-            <button id="modalBuyBtn" type="button" class="w-full py-2.5 rounded-2xl bg-[#2B1B4A] text-[#FBF6EA] text-xs font-semibold flex items-center justify-center gap-1.5">
-              <i data-lucide="message-circle" class="w-4 h-4 text-[#C9A24B]"></i>
-              <span>${isOnSale ? 'สั่งซื้อสินค้านี้ทาง @1sbucha' : 'สอบถามเพิ่มเติม @1sbucha'}</span>
+            <button id="modalBuyBtn" type="button" class="w-full py-2.5 rounded-2xl ${isOnSale ? 'bg-[#C9A24B] text-[#140B26]' : 'bg-[#2B1B4A] text-[#FBF6EA]'} text-xs font-semibold flex items-center justify-center gap-1.5">
+              <i data-lucide="${isOnSale ? 'shopping-bag' : 'message-circle'}" class="w-4 h-4 ${isOnSale ? 'text-[#140B26]' : 'text-[#C9A24B]'}"></i>
+              <span>${isOnSale ? 'สั่งซื้อผ่าน LINE OA @1sbucha' : 'สอบถามเพิ่มเติม @1sbucha'}</span>
             </button>
           </div>
         `;
         bindBackButton(body, backGroup);
-        body.querySelector('#modalBuyBtn').addEventListener('click', () => openExternal(item.buy_url));
+        body.querySelector('#modalBuyBtn').addEventListener('click', () => openExternal(item.buy_url || APP_CONFIG.DEFAULT_BUY_URL));
       } else if (item.type === 'wallpaper') {
         body.innerHTML = `
           ${buildBackButtonHtml(backGroup)}
@@ -996,6 +1079,24 @@
     });
     document.getElementById('retryMaintenanceBtn').addEventListener('click', initApp);
     document.getElementById('retryErrorBtn').addEventListener('click', initApp);
+
+    // ปุ่มสลับมุมมองทดสอบสำหรับไอซ์ (0839028526)
+    document.getElementById('previewToggleBtn').addEventListener('click', async () => {
+      const btn = document.getElementById('previewToggleBtn');
+      const label = document.getElementById('previewToggleText');
+      if (btn.disabled) return;
+      btn.disabled = true;
+      label.textContent = 'กำลังสลับมุมมอง...';
+      try {
+        await fetchMemberHub(state.lineUserId, !state.previewNormal);
+        showToast(state.previewNormal ? 'สลับเป็นมุมมองลูกค้าปกติแล้วค่ะ' : 'กลับเป็นโหมด VIP เรียบร้อยค่ะ');
+      } catch {
+        showToast('สลับมุมมองไม่สำเร็จ กรุณาลองอีกครั้งค่ะ');
+      } finally {
+        btn.disabled = false;
+        renderHub();
+      }
+    });
 
     // บล็อกเมนูคลิกขวา/กดค้างบนรูปปกและรูปที่ไม่ได้อนุญาตให้เซฟ
     document.addEventListener('contextmenu', (e) => {
